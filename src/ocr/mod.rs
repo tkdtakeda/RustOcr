@@ -9,6 +9,7 @@ pub mod geometry;
 pub mod layout;
 pub mod orientation;
 pub mod ppocr;
+pub mod resize;
 pub mod skew;
 
 use image::RgbImage;

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use image::{RgbImage, imageops::FilterType};
+use image::RgbImage;
 
 use super::{FileStatus, Job, JobOptions, JobState, OcrParts, PageResult, Step, Store, now_ms};
 use crate::input::LoaderRegistry;
@@ -369,7 +369,7 @@ fn encode_preview(img: &RgbImage) -> Vec<u8> {
     let owned;
     let src = if long > PREVIEW_MAX_SIDE {
         let r = PREVIEW_MAX_SIDE as f32 / long as f32;
-        owned = image::imageops::resize(img, (w as f32 * r) as u32, (h as f32 * r) as u32, FilterType::Triangle);
+        owned = crate::ocr::resize::resize_rgb(img, (w as f32 * r) as u32, (h as f32 * r) as u32);
         &owned
     } else {
         img

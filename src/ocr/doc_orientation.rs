@@ -10,7 +10,6 @@
 
 use std::path::Path;
 
-use image::imageops::FilterType;
 use image::RgbImage;
 use ndarray::Array4;
 use ort::environment::Environment;
@@ -55,7 +54,7 @@ impl DocOrientationClassifier {
         let scale = RESIZE_SHORT as f32 / w.min(h).max(1) as f32;
         let rw = ((w as f32 * scale).round() as u32).max(SIZE);
         let rh = ((h as f32 * scale).round() as u32).max(SIZE);
-        let resized = image::imageops::resize(image, rw, rh, FilterType::Triangle);
+        let resized = crate::ocr::resize::resize_rgb(image, rw, rh);
 
         let mut input = Array4::<f32>::zeros((CROP_AT.len(), 3, SIZE as usize, SIZE as usize));
         for (b, at) in CROP_AT.iter().enumerate() {

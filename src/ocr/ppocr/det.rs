@@ -1,6 +1,6 @@
 //! 文字領域の検出（DB: Differentiable Binarization）。PaddleOCR の DBPostProcess と同じ手順。
 
-use image::{GrayImage, Luma, RgbImage, imageops::FilterType};
+use image::{GrayImage, Luma, RgbImage};
 use ndarray::Array4;
 use ort::session::Session;
 use ort::value::TensorRef;
@@ -30,7 +30,7 @@ impl DbDetector {
     pub fn detect(&mut self, image: &RgbImage, p: &DetParams) -> Result<Vec<Quad>, OcrError> {
         let (src_w, src_h) = image.dimensions();
         let (rw, rh) = target_size(src_w, src_h, p.min_side, p.max_side);
-        let resized = image::imageops::resize(image, rw, rh, FilterType::Triangle);
+        let resized = crate::ocr::resize::resize_rgb(image, rw, rh);
         let mut input = Array4::<f32>::zeros((1, 3, rh as usize, rw as usize));
         bgr_normalized_into(&resized, &mut input, 0, rw as usize);
 
