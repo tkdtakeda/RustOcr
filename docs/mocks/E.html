@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>案E 文字が主役</title><link rel="stylesheet" href="../../web/vendor/fontawesome/css/fontawesome.min.css"><link rel="stylesheet" href="../../web/vendor/fontawesome/css/solid.min.css"><link rel="stylesheet" href="mock-common.css"><script src="mock-doc.js"></script>
+<style>
+.body{flex:1;display:flex;min-height:0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;align-items:center;background:var(--surface)}
+.editor{flex:1;width:min(860px,96%);background:#fff;margin:16px 0;border:1px solid var(--border);border-radius:var(--r);display:flex;flex-direction:column;min-height:0}
+.editor .bar{height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--border);font-size:13px}
+.scroll{flex:1;overflow:auto;font-size:15px}
+.lens{position:absolute;right:24px;bottom:24px;width:260px;height:360px;background:#fff;border:1px solid var(--border);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.15);display:flex;flex-direction:column}
+.lens .bar{height:30px;display:flex;align-items:center;gap:6px;padding:0 8px;font-size:12px;border-bottom:1px solid var(--border)}
+.lens .doc{flex:1;margin:8px}
+.tabs{display:flex;gap:2px;padding:8px 12px 0;width:min(860px,96%)}
+.tabs .tb{padding:6px 12px;border:1px solid var(--border);border-bottom:0;border-radius:6px 6px 0 0;background:#fff;font-size:13px;display:flex;gap:6px;align-items:center}
+.tabs .tb.off{background:transparent;color:var(--muted)}
+</style></head><body><div class="app">
+<header class="topbar"><span class="brand"><i class="fa-solid fa-file-lines"></i>文字読み取り</span><span class="spacer"></span><button class="btn"><i class="fa-solid fa-plus"></i>ファイルを追加</button><button class="cta"><i class="fa-solid fa-copy"></i>文字をコピーする</button></header>
+<div class="body" style="position:relative"><nav class="rail"><button class="icon-btn"><i class="fa-solid fa-sliders"></i></button><button class="icon-btn"><i class="fa-solid fa-file-export"></i></button><button class="icon-btn"><i class="fa-solid fa-clock-rotate-left"></i></button><span class="spacer"></span><button class="icon-btn"><i class="fa-solid fa-flask"></i></button><button class="icon-btn"><i class="fa-solid fa-circle-question"></i></button></nav>
+<div class="main"><div class="tabs"><span class="tb"><i class="fa-solid fa-file-image"></i>請求書.jpg</span><span class="tb off"><i class="fa-solid fa-file-pdf"></i>契約書.pdf</span><span class="tb off"><i class="fa-solid fa-file-image"></i>メモ.png</span></div>
+<div class="editor" style="margin-top:0"><div class="bar"><i class="fa-solid fa-align-left"></i>10 行<span class="badge warn"><i class="fa-solid fa-triangle-exclamation"></i>要確認 2 行</span><span class="spacer"></span><span class="muted">行にカーソルを置くと右下に元の画像が出ます</span></div><div class="scroll"><ul class="lines" id="u"></ul></div></div></div>
+<div class="lens"><div class="bar"><i class="fa-solid fa-image"></i>元の画像<span class="spacer"></span><i class="fa-solid fa-up-right-and-down-left-from-center"></i></div><div class="doc" id="d"></div></div></div>
+</div><script>drawDoc(document.getElementById('d'),{sel:7});fillLines(document.getElementById('u'),{sel:7});</script></body></html>

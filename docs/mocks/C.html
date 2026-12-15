@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>案C 重ね表示</title><link rel="stylesheet" href="../../web/vendor/fontawesome/css/fontawesome.min.css"><link rel="stylesheet" href="../../web/vendor/fontawesome/css/solid.min.css"><link rel="stylesheet" href="mock-common.css"><script src="mock-doc.js"></script>
+<style>
+.body{flex:1;display:flex;min-height:0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.canvas{flex:1;display:flex;justify-content:center;align-items:center;background:var(--surface);padding:16px;min-height:0;position:relative}
+.canvas .doc{height:100%;aspect-ratio:1/1.414}
+.doc .t{color:var(--primary-dark);background:rgba(255,255,255,.85);font-weight:600}
+.pop{position:absolute;left:calc(50% - 40px);top:62%;background:#fff;border:1px solid var(--border);box-shadow:0 4px 16px rgba(0,0,0,.18);border-radius:var(--r);padding:8px;width:320px;font-size:13px}
+.pop input{width:100%;height:30px;border:2px solid var(--primary);border-radius:4px;padding:0 8px;font-size:14px}
+.film{height:84px;border-top:1px solid var(--border);display:flex;gap:8px;padding:8px;align-items:center;background:#fff}
+.film .th{width:52px;height:66px;border:1px solid var(--border);background:#fff;position:relative;border-radius:3px}
+.film .th.cur{outline:2px solid var(--primary)}
+.film .add{width:52px;height:66px;border:1.5px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);border-radius:3px}
+.tools{position:absolute;right:16px;top:16px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid var(--border);border-radius:var(--r);padding:4px}
+</style></head><body><div class="app">
+<header class="topbar"><span class="brand"><i class="fa-solid fa-file-lines"></i>文字読み取り</span><span class="badge ok"><i class="fa-solid fa-check"></i>3 件読み取り済み・要確認 2 行</span><span class="spacer"></span>
+<button class="btn"><i class="fa-solid fa-eye"></i>文字だけ表示</button><button class="cta"><i class="fa-solid fa-copy"></i>文字をコピーする</button></header>
+<div class="body"><nav class="rail"><button class="icon-btn"><i class="fa-solid fa-sliders"></i></button><button class="icon-btn"><i class="fa-solid fa-file-export"></i></button><button class="icon-btn"><i class="fa-solid fa-clock-rotate-left"></i></button><span class="spacer"></span><button class="icon-btn"><i class="fa-solid fa-flask"></i></button><button class="icon-btn"><i class="fa-solid fa-circle-question"></i></button></nav>
+<div class="main"><div class="canvas"><div class="doc" id="d"></div>
+<div class="pop"><div class="muted" style="margin-bottom:4px"><i class="fa-solid fa-triangle-exclamation" style="color:var(--warn)"></i> 要確認（54%）— 直して Enter</div><input value="手書き：お振込は月末までに"></div>
+<div class="tools"><button class="icon-btn"><i class="fa-solid fa-magnifying-glass-plus"></i></button><button class="icon-btn"><i class="fa-solid fa-magnifying-glass-minus"></i></button><button class="icon-btn"><i class="fa-solid fa-expand"></i></button></div></div>
+<div class="film"><div class="th cur"></div><div class="th"></div><div class="th"></div><div class="add"><i class="fa-solid fa-plus"></i></div><span class="muted" style="font-size:12px">ドロップ・Ctrl+V・クリックで追加</span></div></div></div>
+</div><script>drawDoc(document.getElementById('d'),{sel:7});</script></body></html>

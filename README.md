@@ -1,1 +1,118 @@
-# RustOcr
+# RustOcr — 画像・PDF から文字を読み取る
+
+画像（jpg / png / tif / pdf など）をドロップするだけで、PaddleOCR（PP-OCR）のモデルで文字を読み取ります。
+画面はブラウザ（Edge など）、読み取りは手元の PC 上の Rust プログラムが行います。**ファイルは外部に送信しません。**
+初回の準備が済めばインターネット接続は不要です。
+
+## すぐ使う（Windows）
+
+1. **`build.bat` をダブルクリック**
+   - 初回だけ、モデルと DLL（約 45 MB）を PyPI から取得し、ビルドします（数分）。
+   - 終わると `dist\RustOcr` フォルダができ、「今すぐ起動するか」を聞かれます。
+2. **`run.bat` をダブルクリック** → ブラウザで画面が開きます。
+3. 画面にファイルをドロップ（または `Ctrl+V` で貼り付け／クリックして選択）→ 右上の青いボタンを押すだけ。
+
+- 終了：画面右上の「︙ → 終了」、または黒いウインドウを閉じる。
+- 使い方は画面の `?`（または `F1`）の取扱説明書に「3 分で使う」からまとめています。
+- 動作確認用に、画面左下のフラスコ（サンプル）から 9 種類のサンプルを読み込めます。**サンプルだけを消す**ボタンもあります。
+
+### 必要なもの
+
+| 用途 | 必要なもの |
+|---|---|
+| ビルド | Rust（https://rustup.rs）と、Rust が案内する Visual Studio Build Tools（C++） |
+| 実行 | Windows 10/11（64bit）、Microsoft Edge か Chrome |
+| 別の PC で実行 | `dist\RustOcr` フォルダをそのままコピー。起動できない場合は「Visual C++ 再頒布可能パッケージ（2015-2022, x64）」を入れてください（ONNX Runtime が使います。ビルドした PC には入っています） |
+
+### 手動でそろえる（社内プロキシ等で `build.bat` の取得に失敗する場合）
+
+`scripts\fetch-deps.ps1` が行うことは次のとおりです。同じファイルを置けば `cargo build --release` だけで動きます。
+
+| 置き場所 | ファイル | 取り出し元（PyPI の wheel = zip） |
+|---|---|---|
+| `models\` | `PP-OCRv6_det_small.onnx` / `PP-OCRv6_rec_small.onnx` / `ch_ppocr_mobile_v2.0_cls_mobile.onnx` | `rapidocr-3.10.1-py3-none-any.whl` の `rapidocr/models/` |
+| `runtime\` | `onnxruntime.dll` / `onnxruntime_providers_shared.dll` | `onnxruntime-1.29.0-cp312-cp312-win_amd64.whl` の `onnxruntime/capi/` |
+| `runtime\` | `pdfium.dll` | `pypdfium2-5.15.2-py3-none-win_amd64.whl` の `pypdfium2_raw/` |
+
+## 読める形式
+
+| 形式 | 扱い |
+|---|---|
+| jpg / jpeg / png / bmp / gif / webp / tga / ico / pnm / qoi | そのまま読み取り（スマホ写真の向き＝EXIF も反映） |
+| tif / tiff | 複数ページ・FAX（G3/G4）・CMYK にも対応 |
+| pdf | 文字データ入りの PDF はそれを取り出す（速く正確）。スキャン PDF は画像にして読み取り |
+| heic / avif | 未対応（理由と回避方法を画面に表示します） |
+
+**手書き文字について**：活字に比べると精度は下がります。確からしさが低い行には「要確認」の札が付くので、画像と見比べてその場で直してください（`F8` で次の要確認へ）。
+
+## 起動オプション（環境変数）
+
+| 変数 | 既定 | 内容 |
+|---|---|---|
+| `RUST_OCR_PORT` | 8765 | 使うポート（使用中なら次の番号を順に試します）。`127.0.0.1` にだけ公開します |
+| `RUST_OCR_NO_BROWSER` | なし | `1` でブラウザを自動で開かない |
+
+## フォルダ構成
+
+```
+build.bat / run.bat        Windows 用のビルド・起動
+scripts/                   fetch-deps.ps1（モデル・DLL 取得）/ make-dist.ps1（配布フォルダ作成）
+src/                       Rust（バックエンド）
+  main.rs                  起動・二重起動の検出・終了
+  app.rs                   フォルダの探索、エンジンと読み込み器の組み立て
+  http/                    API（/api/status, /api/jobs …）と画面ファイルの配信
+  jobs/                    読み取りの受付・進み具合・取り消し（1 本の作業スレッド）
+  input/                   形式ごとの読み込み器（raster / tiff / pdf / 未対応形式）
+  ocr/                     OCR エンジンの抽象（OcrEngine）・図形処理・読み順
+    ppocr/                 PP-OCR 実装（検出 det / 向き cls / 認識 rec）
+web/                       画面（HTML + CSS + 素の JavaScript、ビルド不要）
+  js/core/                 名前空間・イベントバス・登録簿・状態（Store）
+  js/services/             API 呼び出し・読み取りの実行・ファイル受け付け
+  js/features/             表記の補正・出力形式・サンプル・取扱説明書の中身
+  js/ui/                   画面の各部品（上部バー・左レール・パネル・ビューア・文字一覧…）
+  samples/                 サンプル（tools/make_samples.py で再生成できます）
+  vendor/fontawesome/      Font Awesome Free 7.3.1（オフラインで使うため同梱）
+tests/e2e.js               画面の通し確認（Playwright）
+tools/make_samples.py      サンプル画像・PDF の生成
+docs/                      レイアウト案 5 つと評価、残件
+```
+
+## 機能を足すとき
+
+登録簿に 1 つ足せば、画面・メニュー・取扱説明書に自動で出ます（既存のコードは書き換え不要）。
+
+| 足したいもの | 足す場所 |
+|---|---|
+| 出力形式（例：Word） | `RO.exporters.register({...})` — `web/js/features/exporters.js` を参照 |
+| 表記の補正（例：旧字体→新字体） | `RO.textFilters.register({...})` — `web/js/features/text-filters.js` |
+| 左レールのパネル | `RO.panels.register({...})` — `web/js/ui/panels/` |
+| 取扱説明書の章 | `RO.helpChapters.register({...})` — `web/js/features/help-content.js` |
+| サンプル | `RO.sampleSets.register({...})` — `web/js/features/samples.js` |
+| 入力形式（例：HEIC） | Rust の `DocumentLoader` を実装し `input::default_registry` に登録 |
+| OCR エンジン（例：PaddleOCR-VL、GPU 版） | Rust の `OcrEngine` を実装し `app::build_engine` で選ぶ |
+
+## 開発者向け
+
+```bash
+cargo test --release
+```
+
+```bash
+RUST_OCR_NO_BROWSER=1 RUST_OCR_PORT=8799 cargo run --release
+```
+
+```bash
+node tests/e2e.js http://127.0.0.1:8799/ shots
+```
+
+Linux / macOS では `runtime/` に `libonnxruntime.so|.dylib` と `libpdfium.so|.dylib` を置けば動きます。
+
+## ライセンス（同梱・取得するもの）
+
+| もの | ライセンス |
+|---|---|
+| PP-OCR モデル（PaddleOCR / RapidOCR 配布） | Apache-2.0 |
+| ONNX Runtime | MIT |
+| PDFium（pypdfium2 配布） | BSD-3-Clause / Apache-2.0 |
+| Font Awesome Free | アイコン CC BY 4.0 / フォント SIL OFL 1.1 / コード MIT |
+| サンプル生成に使うフォント（IPAゴシック・Yomogi） | IPA フォントライセンス / SIL OFL 1.1（生成物のみ同梱） |

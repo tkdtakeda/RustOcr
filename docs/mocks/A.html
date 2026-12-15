@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>案A 左右対照</title>
+<link rel="stylesheet" href="../../web/vendor/fontawesome/css/fontawesome.min.css"><link rel="stylesheet" href="../../web/vendor/fontawesome/css/solid.min.css">
+<link rel="stylesheet" href="mock-common.css"><script src="mock-doc.js"></script>
+<style>
+.body{flex:1;display:flex;min-height:0}
+.files{width:200px;border-right:1px solid var(--border);display:flex;flex-direction:column}
+.files .f{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #eef1f5;font-size:13px}
+.files .f.cur{background:var(--primary-weak);box-shadow:inset 3px 0 0 var(--primary)}
+.drop{margin:8px;border:1.5px dashed var(--border);border-radius:var(--r);padding:10px;text-align:center;font-size:12px;color:var(--muted)}
+.view{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--surface)}
+.view .bar,.text .bar{height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);background:#fff;font-size:13px}
+.canvas{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:0}
+.canvas .doc{height:100%;aspect-ratio:1/1.414}
+.text{width:42%;display:flex;flex-direction:column;border-left:1px solid var(--border)}
+.text .scroll{flex:1;overflow:auto}
+</style></head><body><div class="app">
+<header class="topbar"><span class="brand"><i class="fa-solid fa-file-lines"></i>文字読み取り</span>
+<span class="badge run"><i class="fa-solid fa-spinner fa-spin"></i>読み取り中 2 / 3 件・文字を認識中 62%・経過 00:08</span>
+<span class="spacer"></span><button class="btn"><i class="fa-solid fa-copy"></i>すべてコピー</button><button class="cta"><i class="fa-solid fa-file-export"></i>3 件を保存する</button></header>
+<div class="body"><nav class="rail"><button class="icon-btn on" title="ファイル"><i class="fa-solid fa-folder-open"></i></button><button class="icon-btn" title="読み取り設定"><i class="fa-solid fa-sliders"></i></button><button class="icon-btn" title="履歴"><i class="fa-solid fa-clock-rotate-left"></i></button><span class="spacer"></span><button class="icon-btn" title="サンプル"><i class="fa-solid fa-flask"></i></button><button class="icon-btn" title="使い方"><i class="fa-solid fa-circle-question"></i></button></nav>
+<aside class="files"><div class="panel-h"><i class="fa-solid fa-folder-open"></i>ファイル 3 件</div>
+<div class="f cur"><i class="fa-solid fa-file-image"></i><span style="flex:1">請求書.jpg</span><span class="badge ok"><i class="fa-solid fa-check"></i>完了</span></div>
+<div class="f"><i class="fa-solid fa-file-pdf"></i><span style="flex:1">契約書.pdf</span><span class="badge run">2/5頁</span></div>
+<div class="f"><i class="fa-solid fa-file-image"></i><span style="flex:1">メモ.png</span><span class="badge">待ち</span></div>
+<div class="drop"><i class="fa-solid fa-plus"></i> ここへドロップ / Ctrl+V / 選ぶ</div></aside>
+<section class="view"><div class="bar"><i class="fa-solid fa-image"></i>請求書.jpg <span class="muted">1 / 1 頁・2480×3508 px</span><span class="spacer"></span><button class="icon-btn"><i class="fa-solid fa-magnifying-glass-minus"></i></button><button class="icon-btn"><i class="fa-solid fa-magnifying-glass-plus"></i></button></div>
+<div class="canvas"><div class="doc" id="d"></div></div></section>
+<section class="text"><div class="bar"><i class="fa-solid fa-align-left"></i>読み取った文字 10 行 <span class="badge warn"><i class="fa-solid fa-triangle-exclamation"></i>要確認 2 行</span><span class="spacer"></span><button class="btn"><i class="fa-solid fa-copy"></i>コピー</button></div>
+<div class="scroll"><ul class="lines" id="u"></ul></div></section></div></div>
+<script>drawDoc(document.getElementById('d'),{sel:4});fillLines(document.getElementById('u'),{sel:4});</script></body></html>

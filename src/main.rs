@@ -1,0 +1,98 @@
+//! 起動：部品を組み立ててサーバーを立て、ブラウザで画面を開く。
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use rust_ocr::app::{AppPaths, build_engine, build_loaders};
+use rust_ocr::http::{AppState, router};
+use rust_ocr::jobs::JobManager;
+use tokio::sync::Notify;
+
+const DEFAULT_PORT: u16 = 8765;
+const PORT_TRIES: u16 = 10;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+
+    let port: u16 = std::env::var("RUST_OCR_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
+    let open_browser = std::env::var("RUST_OCR_NO_BROWSER").is_err();
+
+    // すでに起動していれば、画面だけ開いて終わる（run.bat の二度押し対策）
+    if already_running(port).await {
+        let url = format!("http://127.0.0.1:{port}/");
+        println!("すでに起動しています。画面を開きます：{url}");
+        if open_browser {
+            let _ = webbrowser::open(&url);
+        }
+        return Ok(());
+    }
+
+    let paths = AppPaths::discover();
+    println!("画面のフォルダ：{}", paths.web.display());
+    let loaders = build_loaders(&paths);
+    let engine = build_engine(&paths);
+    match &engine {
+        Ok(e) => println!("OCR エンジン：{}", e.name()),
+        Err(r) => println!("OCR エンジンを準備できませんでした：{r}"),
+    }
+    for f in loaders.formats().iter().filter(|f| !f.available) {
+        println!("使えない形式：{}（{}）", f.name, f.reason.clone().unwrap_or_default());
+    }
+
+    let shutdown = Arc::new(Notify::new());
+    let state = AppState { jobs: JobManager::start(engine, loaders.clone()), loaders, shutdown: shutdown.clone() };
+    let app = router(state, paths.web.clone());
+
+    let (listener, bound) = bind(port).await?;
+    let url = format!("http://127.0.0.1:{bound}/");
+    println!("\n起動しました：{url}\nこの画面を閉じるとアプリも終わります（Ctrl+C でも終了）。\n");
+    if open_browser {
+        let _ = webbrowser::open(&url);
+    }
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = shutdown.notified() => {}
+            }
+            println!("終了します。");
+        })
+        .await?;
+    Ok(())
+}
+
+/// 127.0.0.1 だけで待ち受ける（ほかの PC からは使えない）。使用中なら次の番号を試す。
+async fn bind(port: u16) -> anyhow::Result<(tokio::net::TcpListener, u16)> {
+    let mut last_err = None;
+    for p in port..port.saturating_add(PORT_TRIES) {
+        match tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], p))).await {
+            Ok(l) => return Ok((l, p)),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(anyhow::anyhow!("待ち受けの番号 {port}〜{} がすべて使用中です：{:?}", port + PORT_TRIES - 1, last_err))
+}
+
+/// 指定の番号で、このアプリがすでに動いているか。
+async fn already_running(port: u16) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Ok(Ok(mut s)) = tokio::time::timeout(
+        std::time::Duration::from_millis(300),
+        tokio::net::TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))),
+    )
+    .await
+    else {
+        return false;
+    };
+    let req = "GET /api/status HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n";
+    if s.write_all(req.as_bytes()).await.is_err() {
+        return false;
+    }
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(std::time::Duration::from_millis(800), s.read(&mut buf)).await;
+    matches!(n, Ok(Ok(n)) if String::from_utf8_lossy(&buf[..n]).contains("rust-ocr"))
+}

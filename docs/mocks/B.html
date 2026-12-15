@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>案B 工程ごとの画面</title><link rel="stylesheet" href="../../web/vendor/fontawesome/css/fontawesome.min.css"><link rel="stylesheet" href="../../web/vendor/fontawesome/css/solid.min.css"><link rel="stylesheet" href="mock-common.css"><script src="mock-doc.js"></script>
+<style>
+.steps{display:flex;gap:4px;align-items:center;font-size:13px}
+.steps .s{display:flex;gap:6px;align-items:center;padding:4px 10px;border-radius:16px;color:var(--muted)}
+.steps .s.done{color:var(--ok)}.steps .s.cur{background:var(--primary);color:#fff}
+.steps .sep{color:var(--border)}
+.body{flex:1;display:flex;min-height:0}
+.stage{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:0;min-height:0}
+.pane{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border)}
+.pane .bar{height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);font-size:13px}
+.canvas{flex:1;display:flex;justify-content:center;align-items:center;background:var(--surface);padding:16px;min-height:0}
+.canvas .doc{height:100%;aspect-ratio:1/1.414}
+.scroll{flex:1;overflow:auto}
+.foot{height:52px;border-top:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:10px}
+</style></head><body><div class="app">
+<header class="topbar"><span class="brand"><i class="fa-solid fa-file-lines"></i>文字読み取り</span><span class="spacer"></span>
+<nav class="steps"><span class="s done"><i class="fa-solid fa-circle-check"></i>1 ファイルを入れる</span><span class="sep"><i class="fa-solid fa-chevron-right"></i></span><span class="s done"><i class="fa-solid fa-circle-check"></i>2 読み取る</span><span class="sep"><i class="fa-solid fa-chevron-right"></i></span><span class="s cur"><i class="fa-solid fa-3"></i>確かめて直す</span><span class="sep"><i class="fa-solid fa-chevron-right"></i></span><span class="s"><i class="fa-solid fa-4"></i>保存する</span></nav>
+<span class="spacer"></span><button class="icon-btn"><i class="fa-solid fa-sliders"></i></button><button class="icon-btn"><i class="fa-solid fa-circle-question"></i></button></header>
+<div class="body"><div class="stage">
+<section class="pane"><div class="bar"><i class="fa-solid fa-image"></i>請求書.jpg（1 / 3 件）<span class="spacer"></span><button class="btn"><i class="fa-solid fa-chevron-left"></i></button><button class="btn"><i class="fa-solid fa-chevron-right"></i></button></div><div class="canvas"><div class="doc" id="d"></div></div></section>
+<section class="pane"><div class="bar"><i class="fa-solid fa-align-left"></i>読み取った文字 10 行<span class="badge warn"><i class="fa-solid fa-triangle-exclamation"></i>要確認 2 行</span></div><div class="scroll"><ul class="lines" id="u"></ul></div></section>
+</div></div>
+<footer class="foot"><button class="btn"><i class="fa-solid fa-arrow-left"></i>戻る</button><span class="muted">要確認の行を確かめたら次へ進みます</span><span class="spacer"></span><button class="cta">保存へ進む<i class="fa-solid fa-arrow-right"></i></button></footer>
+</div><script>drawDoc(document.getElementById('d'),{sel:7});fillLines(document.getElementById('u'),{sel:7});</script></body></html>

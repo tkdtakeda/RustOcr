@@ -1,0 +1,29 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>案D 一覧中心</title><link rel="stylesheet" href="../../web/vendor/fontawesome/css/fontawesome.min.css"><link rel="stylesheet" href="../../web/vendor/fontawesome/css/solid.min.css"><link rel="stylesheet" href="mock-common.css"><script src="mock-doc.js"></script>
+<style>
+.body{flex:1;display:flex;min-height:0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.tbl{flex:1;overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{position:sticky;top:0;background:var(--surface);text-align:left;padding:8px;border-bottom:1px solid var(--border);color:var(--muted);font-weight:600}
+td{padding:8px;border-bottom:1px solid #eef1f5;vertical-align:top}
+tr.cur td{background:var(--primary-weak)}
+.ex{color:var(--muted);max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer{width:520px;border-left:1px solid var(--border);display:flex;flex-direction:column;box-shadow:-4px 0 12px rgba(0,0,0,.06)}
+.drawer .bar{height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);font-size:13px}
+.split{flex:1;display:flex;flex-direction:column;min-height:0}
+.canvas{height:46%;display:flex;justify-content:center;align-items:center;background:var(--surface);padding:8px}
+.canvas .doc{height:100%;aspect-ratio:1/1.414}
+.scroll{flex:1;overflow:auto}
+.dropbar{height:44px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;padding:0 12px;color:var(--muted);font-size:13px;background:#fff}
+</style></head><body><div class="app">
+<header class="topbar"><span class="brand"><i class="fa-solid fa-file-lines"></i>文字読み取り</span>
+<span style="display:flex;gap:8px;align-items:center;font-size:13px"><div class="prog"><i></i></div>12 / 20 件・62%・経過 01:12</span><span class="spacer"></span><button class="btn"><i class="fa-solid fa-stop"></i>中止</button><button class="cta"><i class="fa-solid fa-file-export"></i>12 件を保存する</button></header>
+<div class="body"><nav class="rail"><button class="icon-btn"><i class="fa-solid fa-sliders"></i></button><button class="icon-btn"><i class="fa-solid fa-filter"></i></button><button class="icon-btn"><i class="fa-solid fa-clock-rotate-left"></i></button><span class="spacer"></span><button class="icon-btn"><i class="fa-solid fa-flask"></i></button><button class="icon-btn"><i class="fa-solid fa-circle-question"></i></button></nav>
+<div class="main"><div class="dropbar"><i class="fa-solid fa-cloud-arrow-up"></i>ここへドロップ・Ctrl+V・<button class="btn">ファイルを選ぶ</button><span class="spacer"></span>表示：すべて 20／要確認あり 4／失敗 1</div>
+<div class="tbl"><table><thead><tr><th>#</th><th>ファイル</th><th>状態</th><th>頁</th><th>行</th><th>要確認</th><th>読み取った文字（先頭）</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<aside class="drawer"><div class="bar"><i class="fa-solid fa-image"></i>請求書.jpg<span class="spacer"></span><button class="icon-btn"><i class="fa-solid fa-xmark"></i></button></div><div class="split"><div class="canvas"><div class="doc" id="d"></div></div><div class="scroll"><ul class="lines" id="u"></ul></div></div></aside></div>
+</div><script>
+const names=['請求書.jpg','契約書.pdf','メモ.png','領収書_001.tif','名刺.webp','議事録.pdf','手書きメモ.jpg','FAX.tif'];let h='';
+for(let i=0;i<14;i++){const n=names[i%8];const st=i<12?'<span class="badge ok"><i class="fa-solid fa-check"></i>完了</span>':(i==12?'<span class="badge run"><i class="fa-solid fa-spinner fa-spin"></i>認識中</span>':'<span class="badge">待ち</span>');
+h+='<tr class="'+(i==0?'cur':'')+'"><td>'+(i+1)+'</td><td>'+n+'</td><td>'+st+'</td><td>'+(n.endsWith('pdf')?5:1)+'</td><td>'+(8+i%5)+'</td><td>'+(i%4==0?'<span class="badge warn">2</span>':'—')+'</td><td class="ex">御請求書 株式会社 青空商事 御中 2026年12月15日 下記のとおり…</td></tr>';}
+document.getElementById('tb').innerHTML=h;drawDoc(document.getElementById('d'),{sel:4});fillLines(document.getElementById('u'),{sel:4});</script></body></html>

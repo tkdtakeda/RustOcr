@@ -1,0 +1,129 @@
+/* ============================================================
+   トークン：見た目の値はここだけに書く（基本設計 1-7）
+   1 段目＝基本の色や寸法、2 段目＝意味づけ。部品は 2 段目を参照する。
+   ============================================================ */
+:root {
+  /* ── 基本の色 ── 主色は落ち着いた青。グレーはわずかに青みを持たせる */
+  --c-blue-50: #eef4f9;
+  --c-blue-100: #dde9f3;
+  --c-blue-200: #bcd3e6;
+  --c-blue-500: #3f78a8;
+  --c-blue-600: #2f6690;
+  --c-blue-700: #244f71;
+  --c-blue-800: #1b3c56;
+  /* 類似色（青緑）：補助の強調 */
+  --c-teal-100: #dcf0f2;
+  --c-teal-600: #2b8291;
+  /* 分裂補色（琥珀）：要確認・変更 */
+  --c-amber-50: #fdf6e8;
+  --c-amber-100: #fbecc9;
+  --c-amber-600: #a8690f;
+  --c-amber-700: #87530a;
+  /* 成功・失敗 */
+  --c-green-50: #e8f4ec;
+  --c-green-700: #2a6e45;
+  --c-red-50: #fbeceb;
+  --c-red-700: #a5342c;
+  /* 青みのグレー */
+  --c-gray-0: #ffffff;
+  --c-gray-25: #fafbfd;
+  --c-gray-50: #f3f6f9;
+  --c-gray-100: #e7ecf1;
+  --c-gray-200: #d5dde6;
+  --c-gray-400: #93a1b0;
+  --c-gray-600: #5a6979;
+  --c-gray-800: #2a3642;
+  --c-gray-900: #1b242d;
+
+  /* ── 意味づけ ── */
+  --color-bg: var(--c-gray-0);
+  --color-surface: var(--c-gray-50);
+  --color-surface-raised: var(--c-gray-0);
+  --color-border: var(--c-gray-200);
+  --color-border-soft: var(--c-gray-100);
+  --color-text: var(--c-gray-900);
+  --color-text-muted: var(--c-gray-600);
+  --color-text-faint: var(--c-gray-400);
+  --color-primary: var(--c-blue-600);
+  --color-primary-hover: var(--c-blue-700);
+  --color-primary-strong: var(--c-blue-800);
+  --color-primary-weak: var(--c-blue-50);
+  --color-primary-soft: var(--c-blue-100);
+  --color-focus: var(--c-blue-500);
+  --color-accent: var(--c-teal-600);
+  --color-accent-weak: var(--c-teal-100);
+  --color-warn: var(--c-amber-600);
+  --color-warn-strong: var(--c-amber-700);
+  --color-warn-weak: var(--c-amber-50);
+  --color-warn-soft: var(--c-amber-100);
+  --color-ok: var(--c-green-700);
+  --color-ok-weak: var(--c-green-50);
+  --color-danger: var(--c-red-700);
+  --color-danger-weak: var(--c-red-50);
+  --color-overlay: rgba(27, 36, 45, 0.38);
+  --color-box: rgba(47, 102, 144, 0.9);
+  --color-box-fill: rgba(47, 102, 144, 0.07);
+  --color-box-active-fill: rgba(47, 102, 144, 0.22);
+  --color-box-warn: rgba(168, 105, 15, 0.95);
+  --color-box-warn-fill: rgba(168, 105, 15, 0.12);
+
+  /* ── 形・影・動き ── */
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 10px;
+  --shadow-s: 0 1px 3px rgba(27, 36, 45, 0.12);
+  --shadow-m: 0 4px 14px rgba(27, 36, 45, 0.16);
+  --shadow-l: 0 12px 36px rgba(27, 36, 45, 0.24);
+  --dur-fast: 120ms;
+  --dur-mid: 240ms;
+  --dur-flash: 900ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* ── 固定の寸法 ── */
+  --topbar-h: 52px;
+  --rail-w: 52px;
+  --panel-w: 300px;
+  --files-w: 248px;
+  --text-pane-w: 42%;
+  --z-panel: 20;
+  --z-menu: 40;
+  --z-modal: 60;
+  --z-toast: 80;
+
+  --font-ui: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", "IPAGothic", sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "BIZ UDGothic", "MS Gothic", monospace;
+
+  /* ── 密度（標準） 1-9 ── */
+  --font-size-body: 14px;
+  --font-size-small: 12px;
+  --font-size-line: 15px;
+  --line-height-body: 1.5;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --control-height: 32px;
+  --row-pad-y: 7px;
+  --row-pad-x: 10px;
+}
+
+:root[data-density="compact"] {
+  --font-size-body: 13px;
+  --font-size-small: 11px;
+  --font-size-line: 13px;
+  --line-height-body: 1.35;
+  --control-height: 28px;
+  --row-pad-y: 4px;
+  --row-pad-x: 8px;
+}
+
+:root[data-density="comfortable"] {
+  --font-size-body: 15px;
+  --font-size-small: 13px;
+  --font-size-line: 17px;
+  --line-height-body: 1.65;
+  --control-height: 38px;
+  --row-pad-y: 10px;
+  --row-pad-x: 14px;
+}
