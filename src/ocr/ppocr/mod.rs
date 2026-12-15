@@ -129,13 +129,12 @@ pub(crate) fn load_session(env: &Environment, path: &Path) -> Result<Session, Oc
     if !path.exists() {
         return Err(OcrError::Model(format!("{} がありません", path.display())));
     }
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    // スレッド数は ONNX Runtime の既定（物理コア数）に任せる。論理コア数（ハイパースレッディング込み）で
+    // 回すと、同じ計算資源を取り合って遅くなることがある
     let build = || -> Result<Session, String> {
         Session::builder(env)
             .map_err(|e| e.to_string())?
             .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| e.to_string())?
-            .with_intra_threads(threads)
             .map_err(|e| e.to_string())?
             .commit_from_file(path)
             .map_err(|e| e.to_string())

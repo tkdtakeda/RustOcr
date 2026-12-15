@@ -1,5 +1,6 @@
 //! ジョブを 1 つずつ処理する。ファイル → ページ → OCR の順。
 
+use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,15 +42,69 @@ struct Straighten {
 const TRIM_MARGIN_RATIO: f32 = 0.03;
 const TRIM_MARGIN_PX: f32 = 8.0;
 
+/// 1 ページの工程ごとの所要時間（速さの調査用。RUST_LOG=rust_ocr=debug でログに出る）。
+struct Laps {
+    last: Cell<Instant>,
+    stage: Cell<Option<OcrStage>>,
+    rows: RefCell<Vec<(&'static str, u128)>>,
+}
+
+impl Laps {
+    fn new() -> Self {
+        Self { last: Cell::new(Instant::now()), stage: Cell::new(None), rows: RefCell::new(Vec::new()) }
+    }
+
+    /// 前の区切りからここまでを `label` の時間として記録する。
+    fn mark(&self, label: &'static str) {
+        let now = Instant::now();
+        self.rows.borrow_mut().push((label, now.duration_since(self.last.get()).as_millis()));
+        self.last.set(now);
+    }
+
+    /// OCR の工程が変わったら、それまでの工程の時間を記録する。
+    fn stage(&self, s: OcrStage) {
+        if self.stage.get() != Some(s) {
+            if let Some(prev) = self.stage.replace(Some(s)) {
+                self.mark(stage_label(prev));
+            } else {
+                self.last.set(Instant::now());
+            }
+        }
+    }
+
+    fn finish_stage(&self) {
+        if let Some(prev) = self.stage.take() {
+            self.mark(stage_label(prev));
+        }
+    }
+
+    fn summary(&self) -> String {
+        let rows = self.rows.borrow();
+        let total: u128 = rows.iter().map(|r| r.1).sum();
+        let parts: Vec<String> = rows.iter().map(|(l, ms)| format!("{l}={ms}")).collect();
+        format!("total={total}ms {}", parts.join(" "))
+    }
+}
+
+fn stage_label(s: OcrStage) -> &'static str {
+    match s {
+        OcrStage::Detect => "ocr_detect",
+        OcrStage::Classify => "ocr_classify",
+        OcrStage::Recognize => "ocr_recognize",
+    }
+}
+
 /// OCR からの進み具合をジョブへ書き込む。
 struct JobSink<'a> {
     worker: &'a Worker,
     id: u64,
     cancel: Arc<AtomicBool>,
+    laps: Laps,
 }
 
 impl ProgressSink for JobSink<'_> {
     fn report(&self, stage: OcrStage, done: usize, total: usize) {
+        self.laps.stage(stage);
         self.worker.update(self.id, |j| {
             j.progress.step = stage.into();
             j.progress.done = done;
@@ -199,7 +254,6 @@ impl Worker {
         let total = doc.page_count();
         self.update(id, |j| j.files[fi].page_total = Some(total));
 
-        let sink = JobSink { worker: self, id, cancel: cancel.clone() };
         for pi in 0..total {
             if options.target.is_some_and(|t| t.page != pi) {
                 continue;
@@ -215,10 +269,12 @@ impl Worker {
                 j.progress.total = 0;
             });
             let started = Instant::now();
+            let sink = JobSink { worker: self, id, cancel: cancel.clone(), laps: Laps::new() };
             let page = match doc.page(pi) {
                 Ok(p) => p,
                 Err(e) => return self.fail(id, fi, format!("{} ページ目：{e}", pi + 1)),
             };
+            sink.laps.mark("load");
             let mut image = page.image;
             let mut turn = Turn { rotation: 0, origin: "none", confidence: None };
             let mut straight = Straighten { skew: None, state: "off" };
@@ -240,11 +296,14 @@ impl Worker {
                         Ok(r) => r,
                         Err(e) => return self.fail(id, fi, format!("{} ページ目：{e}", pi + 1)),
                     };
+                    sink.laps.mark("detect");
                     straight = self.straighten(&mut image, &mut regions, options);
+                    sink.laps.mark("skew");
                     turn = self.decide_turn(id, &image, regions.as_deref(), options);
                     if let Some(rotated) = rotate_cw(&image, turn.rotation) {
                         image = rotated;
                     }
+                    sink.laps.mark("orient");
                     // 回した画像では、文字の場所を探し直す（検出は正立した文字の方が確か。
                     // 場所を回して使い回すと、縦書きの読む順や手書きの行の分かれ方が崩れることを試験で確認）
                     let reuse = if straight.skew.is_none() && turn.rotation == 0 { regions } else { None };
@@ -262,7 +321,10 @@ impl Worker {
                     }
                 }
             };
+            sink.laps.finish_stage();
             let preview = Arc::new(encode_preview(&image));
+            sink.laps.mark("preview");
+            tracing::debug!("{} p{} {}x{} lines={} {}", name, pi + 1, image.width(), image.height(), lines.len(), sink.laps.summary());
             let result = PageResult {
                 index: pi,
                 width: image.width(),
