@@ -16,6 +16,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
+    tracing::debug!("logical_cpus={}", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0));
 
     let port: u16 = std::env::var("RUST_OCR_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
     let open_browser = std::env::var("RUST_OCR_NO_BROWSER").is_err();

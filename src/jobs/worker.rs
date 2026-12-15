@@ -195,6 +195,7 @@ impl Worker {
             }
             j.started_at = Some(now_ms());
         });
+        tracing::debug!("job {id} options={}", serde_json::to_string(&options).unwrap_or_default());
 
         for fi in 0..file_count {
             if cancel.load(Ordering::SeqCst) {
@@ -247,10 +248,13 @@ impl Worker {
         };
         self.update(id, |j| j.files[fi].format = Some(loader.name().to_string()));
 
+        let opened = Instant::now();
+        let size = bytes.len();
         let mut doc = match loader.open(bytes, &options.load) {
             Ok(d) => d,
             Err(e) => return self.fail(id, fi, e.to_string()),
         };
+        tracing::debug!("{name} open {}KB {}ms", size / 1024, opened.elapsed().as_millis());
         let total = doc.page_count();
         self.update(id, |j| j.files[fi].page_total = Some(total));
 
