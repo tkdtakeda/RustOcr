@@ -4,6 +4,8 @@
 #   - rapidocr        : PP-OCR の ONNX モデル（Apache-2.0）
 #   - rapid-orientation : ページの向き（0/90/180/270°）の推定モデル（Apache-2.0）
 #   - onnxruntime     : onnxruntime.dll（MIT）
+#   - onnxruntime-directml : GPU（DirectML）版の onnxruntime.dll と DirectML.dll（MIT / Microsoft DirectML ライセンス）
+#                       CPU 版とは別の runtime\directml に置き、GPU を使うときだけ読み込む
 #   - pypdfium2       : pdfium.dll（BSD-3 / Apache-2.0）
 # ダウンロードした wheel は PyPI が公開する SHA256 と照合してから使う。
 # 2 回目以降は、そろっているファイルはそのまま使う（-Force で取り直す）。
@@ -25,6 +27,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $CacheDir = Join-Path $Root '.cache'
 $ModelsDir = Join-Path $Root 'models'
 $RuntimeDir = Join-Path $Root 'runtime'
+$DirectMLDir = Join-Path $RuntimeDir 'directml'
 
 # 取得する wheel と、その中から取り出すファイル（zip 内のパス => 保存先）
 $Packages = @(
@@ -53,6 +56,16 @@ $Packages = @(
         Files   = [ordered]@{
             'onnxruntime/capi/onnxruntime.dll'                  = (Join-Path $RuntimeDir 'onnxruntime.dll')
             'onnxruntime/capi/onnxruntime_providers_shared.dll' = (Join-Path $RuntimeDir 'onnxruntime_providers_shared.dll')
+        }
+    },
+    @{
+        Name    = 'onnxruntime-directml'
+        Version = '1.24.4'
+        Match   = 'cp312-cp312-win_amd64.whl'
+        Files   = [ordered]@{
+            'onnxruntime/capi/onnxruntime.dll'                  = (Join-Path $DirectMLDir 'onnxruntime.dll')
+            'onnxruntime/capi/onnxruntime_providers_shared.dll' = (Join-Path $DirectMLDir 'onnxruntime_providers_shared.dll')
+            'onnxruntime/capi/DirectML.dll'                     = (Join-Path $DirectMLDir 'DirectML.dll')
         }
     },
     @{
@@ -130,7 +143,7 @@ function Expand-Entries([string]$WheelPath, $Files) {
 
 Push-Location $Root
 try {
-    foreach ($dir in @($CacheDir, $ModelsDir, $RuntimeDir)) {
+    foreach ($dir in @($CacheDir, $ModelsDir, $RuntimeDir, $DirectMLDir)) {
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
     }
 

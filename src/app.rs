@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::input::{LoaderRegistry, default_registry};
 use crate::jobs::OcrParts;
+use crate::ocr::device::Accel;
 use crate::ocr::doc_orientation::DocOrientationClassifier;
 use crate::ocr::orientation::PageOrienter;
 use crate::ocr::ppocr::{ModelFiles, PpOcrEngine};
@@ -63,10 +64,29 @@ fn onnxruntime_path(dir: &Path) -> PathBuf {
     }
 }
 
-/// OCR エンジンと向きの推定を用意する。エンジンが用意できなければ、画面に出す理由を返す。
-/// 向きの推定は任意：モデルが無い・読めないときは None（理由は起動時に表示）。
-pub fn build_ocr(paths: &AppPaths) -> Result<OcrParts, String> {
-    let lib = onnxruntime_path(&paths.runtime);
+/// GPU（DirectML）版の ONNX Runtime を置くフォルダ（`runtime\\directml`）。CPU 版とは別に持つ。
+const DIRECTML_DIR: &str = "directml";
+
+/// 読み込んだ ONNX Runtime と、実際に使う装置の方針。
+pub struct Runtime {
+    pub env: ort::environment::Environment,
+    pub accel: Accel,
+}
+
+/// ONNX Runtime を読み込む。GPU を頼まれたら DirectML 版を使い、無ければ CPU 版で動かす。
+/// 1 つのプロセスで 1 回だけ呼べる（ONNX Runtime の制約）。
+pub fn init_runtime(paths: &AppPaths, accel: Accel) -> Result<Runtime, String> {
+    let gpu_dir = paths.runtime.join(DIRECTML_DIR);
+    let gpu_lib = onnxruntime_path(&gpu_dir);
+    let (lib, accel) = if accel.uses_gpu() && gpu_lib.exists() {
+        preload_directml(&gpu_dir);
+        (gpu_lib, accel)
+    } else {
+        if accel.uses_gpu() {
+            println!("GPU 用の部品（{}）がありません。build.bat を実行してください。CPU で動かします", gpu_lib.display());
+        }
+        (onnxruntime_path(&paths.runtime), Accel::Cpu)
+    };
     if !lib.exists() {
         return Err(format!("{} がありません。build.bat を実行して部品をそろえてください", lib.display()));
     }
@@ -75,14 +95,40 @@ pub fn build_ocr(paths: &AppPaths) -> Result<OcrParts, String> {
         .with_name("rust-ocr")
         .build()
         .map_err(|e| format!("ONNX Runtime を初期化できませんでした：{e}"))?;
+    Ok(Runtime { env, accel })
+}
+
+/// Windows は System32 にも古い DirectML.dll を持つため、同梱の新しいものを先に読み込んでおく
+/// （先に読み込んだ同名の DLL が使われる）。読めなくても続ける（GPU が使えなければ CPU に戻る）。
+fn preload_directml(dir: &Path) {
+    if !cfg!(windows) {
+        return;
+    }
+    let dll = dir.join("DirectML.dll");
+    // SAFETY: Microsoft 配布の DirectML.dll を読み込むだけで、関数は呼ばない。終了まで読み込んだままにする
+    match unsafe { libloading::Library::new(&dll) } {
+        Ok(lib) => std::mem::forget(lib),
+        Err(e) => println!("{} を読み込めませんでした：{e}", dll.display()),
+    }
+}
+
+/// OCR エンジンと向きの推定を用意する。エンジンが用意できなければ、画面に出す理由を返す。
+/// 向きの推定は任意：モデルが無い・読めないときは None（理由は起動時に表示）。
+pub fn build_ocr(paths: &AppPaths, accel: Accel) -> Result<OcrParts, String> {
+    let rt = init_runtime(paths, accel)?;
+    build_parts(paths, &rt.env, rt.accel)
+}
+
+/// 読み込み済みの ONNX Runtime で、OCR エンジンと向きの推定を用意する。
+pub fn build_parts(paths: &AppPaths, env: &ort::environment::Environment, accel: Accel) -> Result<OcrParts, String> {
     let files = model_candidates(&paths.models)
         .into_iter()
         .find(|m| m.det.exists() && m.rec.exists())
         .ok_or_else(|| format!("{} に PP-OCRv6 のモデルがありません。build.bat を実行してください", paths.models.display()))?;
-    let engine = PpOcrEngine::load(&env, &files).map_err(|e| e.to_string())?;
+    let engine = PpOcrEngine::load(env, &files, accel).map_err(|e| e.to_string())?;
     let ori_path = paths.models.join(ORIENTATION_MODEL);
     let orienter: Option<Box<dyn PageOrienter>> = if ori_path.exists() {
-        match DocOrientationClassifier::load(&env, &ori_path) {
+        match DocOrientationClassifier::load(env, &ori_path, accel.others()) {
             Ok(o) => Some(Box::new(o)),
             Err(e) => {
                 println!("ページの向きの推定を使えません：{e}");

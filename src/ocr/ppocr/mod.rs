@@ -5,14 +5,13 @@ mod cls;
 mod det;
 mod rec;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use image::RgbImage;
 use ndarray::Array4;
 use ort::environment::Environment;
-use ort::session::Session;
-use ort::session::builder::GraphOptimizationLevel;
 
+use super::device::{Accel, Device};
 use super::geometry::crop_quad;
 use super::{OcrEngine, OcrError, OcrOptions, OcrStage, ProgressSink, Quad, TextLine};
 
@@ -27,28 +26,32 @@ pub struct ModelFiles {
 
 pub struct PpOcrEngine {
     label: String,
+    /// 実際に使っている装置（GPU を頼んでも使えなければ CPU）。
+    devices: Vec<(&'static str, Device)>,
     det: det::DbDetector,
     cls: Option<cls::AngleClassifier>,
     rec: rec::CtcRecognizer,
 }
 
 impl PpOcrEngine {
-    pub fn load(env: &Environment, files: &ModelFiles) -> Result<Self, OcrError> {
-        Ok(Self {
-            label: files.label.clone(),
-            det: det::DbDetector::load(env, &files.det)?,
-            cls: match &files.cls {
-                Some(p) if p.exists() => Some(cls::AngleClassifier::load(env, p)?),
-                _ => None,
-            },
-            rec: rec::CtcRecognizer::load(env, &files.rec)?,
-        })
+    pub fn load(env: &Environment, files: &ModelFiles, accel: Accel) -> Result<Self, OcrError> {
+        let (det, det_on) = det::DbDetector::load(env, &files.det, accel.detect())?;
+        let cls = match &files.cls {
+            Some(p) if p.exists() => Some(cls::AngleClassifier::load(env, p, accel.others())?),
+            _ => None,
+        };
+        let (rec, rec_on) = rec::CtcRecognizer::load(env, &files.rec, accel.others())?;
+        Ok(Self { label: files.label.clone(), devices: vec![("検出", det_on), ("認識", rec_on)], det, cls, rec })
     }
 }
 
 impl OcrEngine for PpOcrEngine {
     fn name(&self) -> String {
-        self.label.clone()
+        if self.devices.iter().all(|(_, d)| *d == Device::Cpu) {
+            return self.label.clone();
+        }
+        let on: Vec<String> = self.devices.iter().map(|(what, d)| format!("{what}：{}", d.label())).collect();
+        format!("{}（{}）", self.label, on.join("・"))
     }
 
     fn recognize(
@@ -125,22 +128,7 @@ impl PpOcrEngine {
     }
 }
 
-pub(crate) fn load_session(env: &Environment, path: &Path) -> Result<Session, OcrError> {
-    if !path.exists() {
-        return Err(OcrError::Model(format!("{} がありません", path.display())));
-    }
-    // スレッド数は ONNX Runtime の既定（物理コア数）に任せる。論理コア数（ハイパースレッディング込み）で
-    // 回すと、同じ計算資源を取り合って遅くなることがある
-    let build = || -> Result<Session, String> {
-        Session::builder(env)
-            .map_err(|e| e.to_string())?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| e.to_string())?
-            .commit_from_file(path)
-            .map_err(|e| e.to_string())
-    };
-    build().map_err(|e| OcrError::Model(format!("{}：{e}", path.display())))
-}
+pub(crate) use super::device::load_session;
 
 /// RGB 画像を BGR・(x/255-0.5)/0.5 で正規化して、入力配列の batch 番目の左詰めに書き込む。
 pub(crate) fn bgr_normalized_into(img: &RgbImage, arr: &mut Array4<f32>, batch: usize, max_w: usize) {

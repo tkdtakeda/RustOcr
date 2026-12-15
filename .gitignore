@@ -6,3 +6,4 @@
 *.log
 tests/screenshots/
 debug-log.txt
+gpu-check.txt

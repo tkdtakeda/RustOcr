@@ -18,6 +18,12 @@ async fn main() -> anyhow::Result<()> {
         .init();
     tracing::debug!("logical_cpus={}", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0));
 
+    // GPU の確認：rust-ocr.exe --gpu-check 画像 [保存先]
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--gpu-check") {
+        return gpu_check(&args[2..]);
+    }
+
     let port: u16 = std::env::var("RUST_OCR_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
     let open_browser = std::env::var("RUST_OCR_NO_BROWSER").is_err();
 
@@ -34,7 +40,7 @@ async fn main() -> anyhow::Result<()> {
     let paths = AppPaths::discover();
     println!("画面のフォルダ：{}", paths.web.display());
     let loaders = build_loaders(&paths);
-    let ocr = build_ocr(&paths);
+    let ocr = build_ocr(&paths, rust_ocr::ocr::device::Accel::from_env());
     match &ocr {
         Ok(p) => {
             println!("OCR エンジン：{}", p.engine.name());
@@ -68,6 +74,25 @@ async fn main() -> anyhow::Result<()> {
             println!("終了します。");
         })
         .await?;
+    Ok(())
+}
+
+fn gpu_check(args: &[String]) -> anyhow::Result<()> {
+    let Some(image) = args.first() else {
+        println!("使い方：rust-ocr.exe --gpu-check 画像ファイル [結果の保存先]");
+        return Ok(());
+    };
+    let paths = AppPaths::discover();
+    match rust_ocr::gpu_check::run(&paths, std::path::Path::new(image)) {
+        Ok(text) => {
+            println!("\n{text}");
+            if let Some(out) = args.get(1) {
+                std::fs::write(out, &text)?;
+                println!("結果を保存しました：{out}");
+            }
+        }
+        Err(e) => println!("確認できませんでした：{e}"),
+    }
     Ok(())
 }
 

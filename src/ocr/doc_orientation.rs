@@ -17,7 +17,7 @@ use ort::session::Session;
 use ort::value::TensorRef;
 
 use super::orientation::{PageOrientation, PageOrienter, normalize_rotation};
-use super::ppocr::load_session;
+use super::device::{Device, load_session};
 use super::OcrError;
 
 const SIZE: u32 = 224;
@@ -36,8 +36,8 @@ pub struct DocOrientationClassifier {
 }
 
 impl DocOrientationClassifier {
-    pub fn load(env: &Environment, path: &Path) -> Result<Self, OcrError> {
-        let session = load_session(env, path)?;
+    pub fn load(env: &Environment, path: &Path, device: Device) -> Result<Self, OcrError> {
+        let session = load_session(env, path, device)?.session;
         let labels = session
             .metadata()
             .ok()

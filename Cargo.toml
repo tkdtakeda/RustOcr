@@ -21,7 +21,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 webbrowser = "1"
 ndarray = "0.17"
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "std"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "std", "directml"] }
+libloading = "0.9"
 image = "0.25"
 imageproc = "0.27"
 fast_image_resize = "6.2"

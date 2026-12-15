@@ -7,6 +7,7 @@ use ort::value::TensorRef;
 
 use super::{bgr_normalized_into, load_session};
 use crate::ocr::OcrError;
+use crate::ocr::device::Device;
 
 const H: u32 = 48;
 const W: u32 = 192;
@@ -18,8 +19,8 @@ pub struct AngleClassifier {
 }
 
 impl AngleClassifier {
-    pub fn load(env: &ort::environment::Environment, path: &std::path::Path) -> Result<Self, OcrError> {
-        Ok(Self { session: load_session(env, path)? })
+    pub fn load(env: &ort::environment::Environment, path: &std::path::Path, device: Device) -> Result<Self, OcrError> {
+        Ok(Self { session: load_session(env, path, device)?.session })
     }
 
     /// 180 度回っていると判定した行を、その場で正しい向きに直す。戻り値は直した行の数。

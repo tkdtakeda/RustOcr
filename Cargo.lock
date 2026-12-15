@@ -1792,6 +1792,7 @@ dependencies = [
  "fast_image_resize",
  "image",
  "imageproc",
+ "libloading",
  "ndarray",
  "ort",
  "pdfium-render",

@@ -4,6 +4,7 @@
 //! （input は ocr の TextLine 型だけを使う）。
 
 pub mod app;
+pub mod gpu_check;
 pub mod http;
 pub mod input;
 pub mod jobs;

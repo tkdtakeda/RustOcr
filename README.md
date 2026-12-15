@@ -7,7 +7,7 @@
 ## すぐ使う（Windows）
 
 1. **`build.bat` をダブルクリック**
-   - 初回だけ、モデルと DLL（約 52 MB）を PyPI から取得し、ビルドします（数分）。
+   - 初回だけ、モデルと DLL（約 77 MB。GPU 用を含む）を PyPI から取得し、ビルドします（数分）。
    - 終わると `dist\RustOcr` フォルダができ、「今すぐ起動するか」を聞かれます。
 2. **`run.bat` をダブルクリック** → ブラウザで画面が開きます。
 3. 画面にファイルをドロップ（または `Ctrl+V` で貼り付け／クリックして選択）→ 右上の青いボタンを押すだけ。
@@ -15,6 +15,15 @@
 - 終了：画面右上の「︙ → 終了」、または黒いウインドウを閉じる。
 - 使い方は画面の `?`（または `F1`）の取扱説明書に「3 分で使う」からまとめています。
 - 動作確認用に、画面左下のフラスコ（サンプル）から 11 種類のサンプルを読み込めます。**サンプルだけを消す**ボタンもあります。
+
+### GPU で速くなるか確かめる（任意）
+
+Intel Iris Xe などの内蔵 GPU でも、DirectML で読み取りを速くできることがあります（効果は PC によって違います）。
+
+1. **調べたい画像を `gpu-check.bat` にドラッグ＆ドロップ**（約 1 分。結果は `gpu-check.txt` にも保存）
+2. 「CPU」「GPU（検出だけ）」「GPU（すべて）」の所要時間と、読み取った文字が CPU と同じかが表示されます。
+3. 速い方式で使うには、起動前に環境変数 `RUST_OCR_DEVICE` を `gpu-det` か `gpu` にします（既定は CPU）。
+   GPU を使えない PC では、自動で CPU に戻ります。
 
 ### 必要なもの
 
@@ -33,6 +42,7 @@
 | `models\` | `PP-OCRv6_det_small.onnx` / `PP-OCRv6_rec_small.onnx` / `ch_ppocr_mobile_v2.0_cls_mobile.onnx` | `rapidocr-3.10.1-py3-none-any.whl` の `rapidocr/models/` |
 | `models\` | `rapid_orientation.onnx`（ページの向きの推定。無くても動き、自動では回さないだけ） | `rapid_orientation-0.0.11-py3-none-any.whl` の `rapid_orientation/models/` |
 | `runtime\` | `onnxruntime.dll` / `onnxruntime_providers_shared.dll` | `onnxruntime-1.29.0-cp312-cp312-win_amd64.whl` の `onnxruntime/capi/` |
+| `runtime\directml\` | `onnxruntime.dll` / `onnxruntime_providers_shared.dll` / `DirectML.dll`（GPU を使うときだけ。無くても CPU で動きます） | `onnxruntime_directml-1.24.4-cp312-cp312-win_amd64.whl` の `onnxruntime/capi/` |
 | `runtime\` | `pdfium.dll` | `pypdfium2-5.15.2-py3-none-win_amd64.whl` の `pypdfium2_raw/` |
 
 ## 読める形式
@@ -58,20 +68,26 @@
 |---|---|---|
 | `RUST_OCR_PORT` | 8765 | 使うポート（使用中なら次の番号を順に試します）。`127.0.0.1` にだけ公開します |
 | `RUST_OCR_NO_BROWSER` | なし | `1` でブラウザを自動で開かない |
+| `RUST_OCR_DEVICE` | `cpu` | `gpu-det`：文字の場所を探す処理だけ GPU、`gpu`：すべて GPU（DirectML）。使えなければ CPU |
 | `RUST_LOG` | なし | `rust_ocr=debug` で、ページごとの工程別の所要時間（検出・傾き・向き・認識など）を表示。`run-debug.bat` で起動すると、これを `debug-log.txt` に書き出します |
 
 ## フォルダ構成
 
 ```
 build.bat / run.bat        Windows 用のビルド・起動
+run-debug.bat              工程別の所要時間を debug-log.txt に記録して起動
+gpu-check.bat              GPU で速くなるかの確認（画像をドロップ）
 scripts/                   fetch-deps.ps1（モデル・DLL 取得）/ make-dist.ps1（配布フォルダ作成）
 src/                       Rust（バックエンド）
   main.rs                  起動・二重起動の検出・終了
-  app.rs                   フォルダの探索、エンジンと読み込み器の組み立て
+  app.rs                   フォルダの探索、ONNX Runtime（CPU / GPU 版）の選択、エンジンと読み込み器の組み立て
+  gpu_check.rs             CPU / GPU の速さと結果の比較（--gpu-check）
   http/                    API（/api/status, /api/jobs …）と画面ファイルの配信
   jobs/                    読み取りの受付・進み具合・取り消し（1 本の作業スレッド）
   input/                   形式ごとの読み込み器（raster / tiff / pdf / 未対応形式）
   ocr/                     OCR エンジンの抽象（OcrEngine）・図形処理・読み順
+    device.rs              推論の装置（CPU / GPU）の選び方とセッションの作成
+    resize.rs              画像の縮小（大きな画像は SIMD で速く）
     orientation.rs         ページの向きの抽象（PageOrienter）と回転
     skew.rs                ページの傾きの推定（文字の行の向きから）と補正
     doc_orientation.rs     向きの推定の実装（PP-LCNet・4 方向）
@@ -125,7 +141,8 @@ Linux / macOS では `runtime/` に `libonnxruntime.so|.dylib` と `libpdfium.so
 |---|---|
 | PP-OCR モデル（PaddleOCR / RapidOCR 配布） | Apache-2.0 |
 | 文書の向きの推定モデル（RapidAI rapid-orientation 配布） | Apache-2.0 |
-| ONNX Runtime | MIT |
+| ONNX Runtime（CPU 版・DirectML 版） | MIT |
+| DirectML（onnxruntime-directml 配布） | Microsoft DirectML ライセンス（再頒布可） |
 | PDFium（pypdfium2 配布） | BSD-3-Clause / Apache-2.0 |
 | Font Awesome Free | アイコン CC BY 4.0 / フォント SIL OFL 1.1 / コード MIT |
 | サンプル生成に使うフォント（IPAゴシック・Yomogi） | IPA フォントライセンス / SIL OFL 1.1（生成物のみ同梱） |

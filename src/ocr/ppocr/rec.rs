@@ -7,6 +7,7 @@ use ort::value::TensorRef;
 
 use super::{bgr_normalized_into, load_session};
 use crate::ocr::OcrError;
+use crate::ocr::device::Device;
 
 const H: u32 = 48;
 const BASE_W: f32 = 320.0;
@@ -19,8 +20,9 @@ pub struct CtcRecognizer {
 }
 
 impl CtcRecognizer {
-    pub fn load(env: &ort::environment::Environment, path: &std::path::Path) -> Result<Self, OcrError> {
-        let session = load_session(env, path)?;
+    pub fn load(env: &ort::environment::Environment, path: &std::path::Path, device: Device) -> Result<(Self, Device), OcrError> {
+        let placed = load_session(env, path, device)?;
+        let session = placed.session;
         let raw = session
             .metadata()
             .ok()
@@ -35,7 +37,7 @@ impl CtcRecognizer {
         let mut charset = vec![String::new()];
         charset.extend(raw.lines().map(|s| s.trim_end_matches('\r').to_string()));
         charset.push(" ".to_string());
-        Ok(Self { session, charset })
+        Ok((Self { session, charset }, placed.device))
     }
 
     /// 切り出した行の画像を読む。戻り値は入力と同じ順。

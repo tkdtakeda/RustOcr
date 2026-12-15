@@ -6,6 +6,7 @@ use ort::session::Session;
 use ort::value::TensorRef;
 
 use super::{bgr_normalized_into, load_session};
+use crate::ocr::device::Device;
 use crate::ocr::geometry::{min_area_rect, order_quad, point_in_quad};
 use crate::ocr::{OcrError, Quad};
 
@@ -23,8 +24,9 @@ pub struct DbDetector {
 }
 
 impl DbDetector {
-    pub fn load(env: &ort::environment::Environment, path: &std::path::Path) -> Result<Self, OcrError> {
-        Ok(Self { session: load_session(env, path)? })
+    pub fn load(env: &ort::environment::Environment, path: &std::path::Path, device: Device) -> Result<(Self, Device), OcrError> {
+        let placed = load_session(env, path, device)?;
+        Ok((Self { session: placed.session }, placed.device))
     }
 
     pub fn detect(&mut self, image: &RgbImage, p: &DetParams) -> Result<Vec<Quad>, OcrError> {
