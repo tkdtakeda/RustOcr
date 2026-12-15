@@ -6,7 +6,7 @@
   const { el, icon, clear, duration, clock } = RO.util;
 
   const STEP_LABEL = {
-    waiting: '開始待ち', loading: '読み込み中', orient: 'ページの向きを確認中', detect: '文字の場所を検出中', classify: '行の向きを判定中', recognize: '文字を認識中', finished: '完了',
+    waiting: '開始待ち', loading: '読み込み中', orient: 'ページの傾き・向きを確認中', detect: '文字の場所を検出中', classify: '行の向きを判定中', recognize: '文字を認識中', finished: '完了',
   };
 
   let els = {};

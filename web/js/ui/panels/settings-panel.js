@@ -64,7 +64,7 @@
       group('read', '読み取り', 'fa-wand-magic-sparkles', changed('quality', 'useAngleCls', 'pdfUseTextLayer', 'pdfDpi', 'dropScore'),
         el('div', { class: 'field' }, el('label', { text: '速さと精度' }),
           select('quality', [['fast', '速さ優先（小さな字は見落としやすい）'], ['balanced', '標準'], ['precise', '精度優先（小さな字・手書き向け、遅い）']])),
-        check('useAngleCls', '向きを自動で直して読む', '横向き・逆さまに取り込んだページや、逆さまの行を正しい向きにしてから読みます。外すと少し速くなります'),
+        check('useAngleCls', '向き・傾きを自動で直して読む', '斜め・横向き・逆さまに取り込んだページや、逆さまの行を正しい向きにしてから読みます。外すと少し速くなります'),
         check('pdfUseTextLayer', 'PDF に文字データがあれば、それを使う', 'OCR より速く正確です。画像として読み直したいときは外します'),
         el('div', { class: 'field' }, el('label', { text: 'PDF を画像にするときの細かさ' }),
           select('pdfDpi', [[150, '150 dpi（速い）'], [200, '200 dpi（標準）'], [300, '300 dpi（小さな字向け・遅い）']])),

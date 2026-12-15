@@ -26,7 +26,7 @@ function check(ok, label) {
   const shot = (name) => page.screenshot({ path: path.join(SHOTS, name + '.png') });
   const state = () => page.evaluate(() => {
     const S = window.RO.store;
-    return S.docs().map((d) => ({ name: d.name, status: d.status, pages: d.pages.map((p) => ({ source: p.source, rotation: p.rotation, rotationOrigin: p.rotationOrigin, lines: p.lines.map((l) => l.text), scores: p.lines.map((l) => l.score) })), review: S.reviewCount(d) }));
+    return S.docs().map((d) => ({ name: d.name, status: d.status, pages: d.pages.map((p) => ({ source: p.source, rotation: p.rotation, rotationOrigin: p.rotationOrigin, skew: p.skew, deskewState: p.deskewState, lines: p.lines.map((l) => l.text), scores: p.lines.map((l) => l.score) })), review: S.reviewCount(d) }));
   });
 
   console.log('1. 起動');
@@ -39,9 +39,9 @@ function check(ok, label) {
 
   console.log('2. サンプルを読み込む');
   await page.click('text=まずはサンプルで試す');
-  await page.waitForFunction(() => window.RO.store.docs().length === 10, null, { timeout: 10000 });
-  check(true, 'サンプル 10 件が入った');
-  check((await page.textContent('#cta')).includes('10 件を読み取る'), '主ボタンが「10 件を読み取る」に変わる');
+  await page.waitForFunction(() => window.RO.store.docs().length === 11, null, { timeout: 10000 });
+  check(true, 'サンプル 11 件が入った');
+  check((await page.textContent('#cta')).includes('11 件を読み取る'), '主ボタンが「11 件を読み取る」に変わる');
   check(await page.isVisible('#files-pane'), '複数件なのでファイル一覧が開いている');
   await shot('02-loaded');
 
@@ -63,6 +63,10 @@ function check(ok, label) {
   check(byName['upside-down.png'].pages[0].lines[0].includes('お知らせ'), '逆さまのスキャンも上から読む：' + byName['upside-down.png'].pages[0].lines[0]);
   const side = byName['sideways.png'].pages[0];
   check(side.rotation === 270 && side.rotationOrigin === 'auto' && side.lines[0].includes('見積書'), '横向きのスキャンは自動で正しい向きに直して読む：' + side.rotation + '°・' + side.lines[0]);
+  const skewed = byName['skewed.png'].pages[0];
+  check(skewed.deskewState === 'corrected' && Math.abs(Math.abs(skewed.skew) - 5) < 0.5, '傾いたスキャンは傾きを推定して直す：' + skewed.skew);
+  check(skewed.lines.slice(0, 6).join('/') === '御見積書/No./項目/数量/単位/金額', '傾きを直すと、表の行の読む順が崩れない：' + skewed.lines.slice(0, 6).join('/'));
+  check(['level', 'off'].includes(byName['invoice.png'].pages[0].deskewState) && byName['invoice.png'].pages[0].skew === null, 'まっすぐなページは直さない');
   check(byName['vertical.png'].pages[0].rotation === 0, '縦書きのページは横向きと取り違えて回さない');
   check(byName['invoice.png'].pages[0].lines.some((t) => t.includes('コピー用紙')), '長音の補正が効いている（コピー用紙）');
   check(!docs.some((d) => d.pages.some((p) => p.lines.some((t) => /[请议单额]/.test(t)))), '簡体字を日本の字体に直している（請・議・単・額）');
@@ -76,6 +80,16 @@ function check(ok, label) {
   await page.waitForTimeout(200);
   check(await page.isVisible('#viewer-pane .badge:has-text("自動で左に 90°")'), '自動で回したページには「自動で左に 90°」の札が出る');
   await shot('03b-sideways');
+  await page.click('.file-row:has-text("skewed.png")');
+  await page.waitForTimeout(200);
+  check(await page.isVisible('#viewer-pane button.badge:has-text("傾き")'), '傾きを直したページには「傾き ○° を補正」の札が出る');
+  await shot('03a-skewed');
+  await page.click('#viewer-pane button.badge:has-text("傾き")');
+  await page.waitForFunction(() => window.RO.store.state.job && !window.RO.store.state.job.active && window.RO.store.currentPageData().deskewState === 'disabled', null, { timeout: 60000 });
+  check(await page.isVisible('#viewer-pane button.badge:has-text("傾き補正なし")'), '札を押すと、傾きを直さずに読み直す（札は「傾き補正なし」に変わる）');
+  await page.click('.toast:has-text("傾きを直さずに") button:has-text("元に戻す")');
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.RO.store.currentPageData().deskewState === 'corrected'), '「元に戻す」で、傾きを直した結果に戻る');
   await page.click('.file-row:has-text("text-layer.pdf")');
   await page.waitForTimeout(200);
   check(await page.isDisabled('#viewer-pane button[aria-label="右に回して読み直す"]'), 'PDF の文字データのページは回転ボタンが使えない（理由付き）');
@@ -95,7 +109,7 @@ function check(ok, label) {
   const undone = await page.evaluate(() => { const p = window.RO.store.currentPageData(); return { w: p.width, r: p.rotation, n: p.lines.length }; });
   check(undone.w === before.w && undone.r === 0 && undone.n === before.n, '「元に戻す」で前の結果に戻る');
   const others = await state();
-  check(others.filter((d) => d.status === 'done').length === 10, 'ほかの文書の結果はそのまま');
+  check(others.filter((d) => d.status === 'done').length === 11, 'ほかの文書の結果はそのまま');
 
   console.log('4. 要確認を確かめて直す');
   const reviewBefore = await page.evaluate(() => window.RO.store.totalReviewCount());
@@ -167,7 +181,7 @@ function check(ok, label) {
   const left = await page.evaluate(() => window.RO.store.docs().map((d) => d.name));
   check(left.length === 1 && left[0] === '自分の画像.png', 'サンプルだけが消え、自分のファイルは残る');
   await page.click('.toast button:has-text("元に戻す")');
-  check((await page.evaluate(() => window.RO.store.docs().length)) === 11, '「元に戻す」で戻せる（サンプル 10 件＋自分のファイル）');
+  check((await page.evaluate(() => window.RO.store.docs().length)) === 12, '「元に戻す」で戻せる（サンプル 11 件＋自分のファイル）');
 
   console.log('8. 狭い画面');
   await page.setViewportSize({ width: 1280, height: 720 });

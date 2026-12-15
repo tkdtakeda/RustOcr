@@ -10,7 +10,9 @@ use image::{RgbImage, imageops::FilterType};
 use super::{FileStatus, Job, JobOptions, JobState, OcrParts, PageResult, Step, Store, now_ms};
 use crate::input::LoaderRegistry;
 use crate::ocr::orientation::{PageOrienter, rotate_cw};
-use crate::ocr::{OcrEngine, OcrError, OcrStage, ProgressSink};
+use crate::ocr::geometry::quad_bounds;
+use crate::ocr::skew::{estimate_skew, rotate_any, rotate_quads};
+use crate::ocr::{OcrEngine, OcrError, OcrStage, ProgressSink, Quad};
 
 /// 画面に送る確認用画像の長辺の上限（ピクセル）。
 const PREVIEW_MAX_SIDE: u32 = 2400;
@@ -28,6 +30,16 @@ struct Turn {
     origin: &'static str,
     confidence: Option<f32>,
 }
+
+/// 傾きの補正の結果。
+struct Straighten {
+    skew: Option<f32>,
+    state: &'static str,
+}
+
+/// 向きの推定に使う範囲の余白（文字のある範囲の外側に、画像の幅・高さのこの割合＋固定のピクセル）。
+const TRIM_MARGIN_RATIO: f32 = 0.03;
+const TRIM_MARGIN_PX: f32 = 8.0;
 
 /// OCR からの進み具合をジョブへ書き込む。
 struct JobSink<'a> {
@@ -60,7 +72,8 @@ impl Worker {
     }
 
     /// 指定があればその向き、無ければ（設定が有効なら）推定した向き。推定の失敗は「回さない」で続ける。
-    fn decide_turn(&self, id: u64, image: &RgbImage, options: &JobOptions) -> Turn {
+    /// 向きの推定は、文字のある範囲だけを切り出して行う（余白が広いと、小さな文字の向きを取り違えやすいため）。
+    fn decide_turn(&self, id: u64, image: &RgbImage, regions: Option<&[Quad]>, options: &JobOptions) -> Turn {
         if let Some(t) = options.target {
             return Turn { rotation: t.rotation, origin: "manual", confidence: None };
         }
@@ -71,13 +84,38 @@ impl Worker {
         let mut guard = self.orienter.lock().unwrap();
         let Some(orienter) = guard.as_mut() else { return none };
         self.update(id, |j| j.progress.step = Step::Orient);
-        match orienter.estimate(image) {
+        let trimmed = regions.and_then(|r| trim_to_regions(image, r));
+        match orienter.estimate(trimmed.as_ref().unwrap_or(image)) {
             Ok(o) if o.rotate_cw != 0 => Turn { rotation: o.rotate_cw, origin: "auto", confidence: Some(o.confidence) },
             Ok(o) => Turn { confidence: Some(o.confidence), ..none },
             Err(e) => {
                 tracing::warn!("ページの向きを推定できませんでした：{e}");
                 none
             }
+        }
+    }
+
+    /// 傾き（±45° 未満）を推定し、必要なら画像（と文字の場所）をまっすぐにする。
+    /// 推定できない・小さすぎるときは直さずに続ける（読み取りは止めない）。
+    fn straighten(&self, image: &mut RgbImage, regions: &mut Option<Vec<Quad>>, options: &JobOptions) -> Straighten {
+        let enabled = match options.target {
+            Some(t) => t.deskew,
+            None => options.auto_rotate_page,
+        };
+        if !enabled {
+            let state = if options.target.is_some() { "disabled" } else { "off" };
+            return Straighten { skew: None, state };
+        }
+        let level = Straighten { skew: None, state: "level" };
+        let Some(found) = regions.as_ref() else { return level };
+        match estimate_skew(found) {
+            Some(s) if s.worth_correcting() => {
+                let rotated = rotate_any(image, -s.degrees);
+                *regions = Some(rotate_quads(found, image.dimensions(), rotated.dimensions(), -s.degrees));
+                *image = rotated;
+                Straighten { skew: Some(s.degrees), state: "corrected" }
+            }
+            _ => level,
         }
     }
 
@@ -183,13 +221,10 @@ impl Worker {
             };
             let mut image = page.image;
             let mut turn = Turn { rotation: 0, origin: "none", confidence: None };
+            let mut straight = Straighten { skew: None, state: "off" };
             let (source, lines) = match page.embedded_text {
                 Some(lines) => ("pdf-text", lines),
                 None => {
-                    turn = self.decide_turn(id, &image, options);
-                    if let Some(rotated) = rotate_cw(&image, turn.rotation) {
-                        image = rotated;
-                    }
                     let mut guard = self.engine.lock().unwrap();
                     let Some(engine) = guard.as_mut() else {
                         return self.fail(
@@ -198,7 +233,26 @@ impl Worker {
                             "OCR エンジンを準備できていません（画面右上の「エンジン」の表示を確認してください）".into(),
                         );
                     };
-                    match engine.recognize(&image, &options.ocr, &sink) {
+                    // 1) 文字の場所を探す → 2) 傾きを直す → 3) 90° 単位の向きを直す → 4) 読む。
+                    //    画像を回さなかったときは、1) の場所をそのまま使う（検出をやり直さない）
+                    self.update(id, |j| j.progress.step = Step::Detect);
+                    let mut regions = match engine.find_text_regions(&image, &options.ocr) {
+                        Ok(r) => r,
+                        Err(e) => return self.fail(id, fi, format!("{} ページ目：{e}", pi + 1)),
+                    };
+                    straight = self.straighten(&mut image, &mut regions, options);
+                    turn = self.decide_turn(id, &image, regions.as_deref(), options);
+                    if let Some(rotated) = rotate_cw(&image, turn.rotation) {
+                        image = rotated;
+                    }
+                    // 回した画像では、文字の場所を探し直す（検出は正立した文字の方が確か。
+                    // 場所を回して使い回すと、縦書きの読む順や手書きの行の分かれ方が崩れることを試験で確認）
+                    let reuse = if straight.skew.is_none() && turn.rotation == 0 { regions } else { None };
+                    let read = match reuse {
+                        Some(r) => engine.recognize_regions(&image, r, &options.ocr, &sink),
+                        None => engine.recognize(&image, &options.ocr, &sink),
+                    };
+                    match read {
                         Ok(lines) => ("ocr", lines),
                         Err(OcrError::Cancelled) => {
                             self.update(id, |j| j.files[fi].status = FileStatus::Cancelled);
@@ -218,6 +272,8 @@ impl Worker {
                 rotation: turn.rotation,
                 rotation_origin: turn.origin,
                 orientation_confidence: turn.confidence,
+                skew: straight.skew,
+                deskew_state: straight.state,
                 lines,
                 preview_jpeg: preview,
             };
@@ -225,6 +281,19 @@ impl Worker {
         }
         self.update(id, |j| j.files[fi].status = FileStatus::Done);
     }
+}
+
+/// 文字のある範囲（少し余白を付けて）を切り出す。文字が見つからなければ None（画像全体で判定する）。
+fn trim_to_regions(image: &RgbImage, regions: &[Quad]) -> Option<RgbImage> {
+    let (x0, y0, x1, y1) = regions.iter().map(quad_bounds).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+    let (w, h) = (image.width() as f32, image.height() as f32);
+    let mx = w * TRIM_MARGIN_RATIO + TRIM_MARGIN_PX;
+    let my = h * TRIM_MARGIN_RATIO + TRIM_MARGIN_PX;
+    let left = (x0 - mx).clamp(0.0, w - 1.0) as u32;
+    let top = (y0 - my).clamp(0.0, h - 1.0) as u32;
+    let right = (x1 + mx).clamp(left as f32 + 1.0, w) as u32;
+    let bottom = (y1 + my).clamp(top as f32 + 1.0, h) as u32;
+    Some(image::imageops::crop_imm(image, left, top, right - left, bottom - top).to_image())
 }
 
 /// 確認用の JPEG を作る。大きすぎる画像は縮める（座標は画面側で縮尺を合わせる）。

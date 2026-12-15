@@ -9,6 +9,7 @@ pub mod geometry;
 pub mod layout;
 pub mod orientation;
 pub mod ppocr;
+pub mod skew;
 
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -119,4 +120,22 @@ pub trait OcrEngine: Send {
         options: &OcrOptions,
         sink: &dyn ProgressSink,
     ) -> Result<Vec<TextLine>, OcrError>;
+
+    /// 文字のある場所だけを探す（ページの傾き・向きの推定に使う）。
+    /// 対応しないエンジンは None を返す（傾きは直さずに読む）。
+    fn find_text_regions(&mut self, _image: &RgbImage, _options: &OcrOptions) -> Result<Option<Vec<Quad>>, OcrError> {
+        Ok(None)
+    }
+
+    /// `find_text_regions` で見つけた場所を、そのまま使って読む（同じ画像なら検出をやり直さずに済む）。
+    /// 既定では場所を使わず、最初から読む。
+    fn recognize_regions(
+        &mut self,
+        image: &RgbImage,
+        _regions: Vec<Quad>,
+        options: &OcrOptions,
+        sink: &dyn ProgressSink,
+    ) -> Result<Vec<TextLine>, OcrError> {
+        self.recognize(image, options, sink)
+    }
 }

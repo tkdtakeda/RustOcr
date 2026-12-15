@@ -44,8 +44,15 @@ impl Default for JobOptions {
 pub struct PageTarget {
     /// 0 始まりのページ番号。
     pub page: usize,
-    /// 元の画像を時計回りに回す角度（0 / 90 / 180 / 270）。
+    /// 傾きを直してから回す角度（時計回り 0 / 90 / 180 / 270）。
     pub rotation: u16,
+    /// 傾き（±45° 未満）を自動で直すか。false で「傾き補正なしで読み直す」。
+    #[serde(default = "yes")]
+    pub deskew: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// OCR の部品一式。向きの推定は無くても動く（モデルが無い場合）。
@@ -108,8 +115,12 @@ pub struct PageResult {
     /// 文字の出どころ（"ocr" | "pdf-text"）
     pub source: &'static str,
     pub elapsed_ms: u64,
-    /// 元の画像を時計回りに回した角度（座標・確認用画像は回した後のもの）。
+    /// 傾きを直した後に、時計回りに回した角度（座標・確認用画像は回した後のもの）。
     pub rotation: u16,
+    /// 直した傾き（度。ページが時計回りに傾いていれば正）。直していなければ None。
+    pub skew: Option<f32>,
+    /// 傾きの補正の状態（"off" 設定で無効 | "level" まっすぐだった・推定できず | "corrected" 直した | "disabled" このページだけ外した）。
+    pub deskew_state: &'static str,
     /// 回した理由（"none" | "auto" | "manual"）。
     pub rotation_origin: &'static str,
     /// 自動で向きを推定したときの確からしさ。

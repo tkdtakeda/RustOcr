@@ -31,6 +31,24 @@
       icon('fa-rotate'), el('span', {}, auto ? el('span', { class: 'when-wide', text: '自動で' }) : null, TURN_WORD[page.rotation]));
   }
 
+  /** 傾きを直したこと（押すと「傾き補正なし」で読み直す）／このページだけ外したこと（押すと直して読み直す） */
+  function skewBadge(d, page) {
+    const state = page.deskewState;
+    if (state !== 'corrected' && state !== 'disabled') return null;
+    const busy = S.state.job && S.state.job.active;
+    const on = state === 'corrected';
+    const angle = Math.abs(page.skew || 0).toFixed(1) + '°';
+    return el('button', {
+      type: 'button', class: 'badge ' + (on ? 'info' : ''), disabled: !!busy,
+      title: busy ? '読み取り中は使えません。終わってから押してください'
+        : on ? 'ページが ' + angle + ' 傾いていたので、まっすぐにしてから読みました。押すと、傾きを直さずに読み直します'
+          : 'このページは傾きを直さずに読みました。押すと、傾きを直して読み直します',
+      onclick: () => RO.jobRunner.rereadPage(d.id, page.index, on
+        ? { rotation: page.rotation, deskew: false, label: '傾きを直さずに読み直しました' }
+        : { rotation: page.rotation, deskew: true, label: '傾きを直して読み直しました' }),
+    }, icon('fa-ruler-horizontal'), el('span', {}, on ? '傾き ' + angle : '傾き補正なし', on ? el('span', { class: 'when-wide', text: ' を補正' }) : null));
+  }
+
   /** 左右に 90° 回して、このページだけ読み直すボタン */
   function rotateButtons(d, page) {
     const busy = S.state.job && S.state.job.active;
@@ -40,7 +58,7 @@
       type: 'button', class: 'icon-btn small', disabled: !!reason,
       title: reason || word + 'に 90° 回して、このページを読み直す（' + (delta > 0 ? ']' : '[') + '）',
       'aria-label': word + 'に回して読み直す',
-      onclick: () => RO.jobRunner.rereadPage(d.id, page.index, (page.rotation || 0) + delta),
+      onclick: () => RO.jobRunner.rereadPage(d.id, page.index, { rotation: (page.rotation || 0) + delta, deskew: page.deskewState !== 'disabled' }),
     }, icon(iconName));
     return [btn(-90, 'fa-rotate-left', '左'), btn(90, 'fa-rotate-right', '右')];
   }
@@ -56,6 +74,8 @@
       bar.append(el('span', { class: 'badge ' + (page.source === 'pdf-text' ? 'info' : ''), title: (page.source === 'pdf-text' ? 'PDF に入っていた文字をそのまま使いました（OCR はしていません）' : '読み取りにかかった時間') + '・' + size },
         icon(page.source === 'pdf-text' ? 'fa-file-lines' : 'fa-stopwatch'),
         el('span', { class: 'when-wide', text: page.source === 'pdf-text' ? 'PDF の文字' : 'OCR ' + (page.elapsedMs / 1000).toFixed(1) + ' 秒' })));
+      const sb = skewBadge(d, page);
+      if (sb) bar.append(sb);
       const rb = rotationBadge(page);
       if (rb) bar.append(rb);
       bar.append(...rotateButtons(d, page), el('span', { class: 'bar-sep', 'aria-hidden': 'true' }));
@@ -205,7 +225,7 @@
       const page = S.currentPageData();
       if (!d || !page || page.source === 'pdf-text' || (S.state.job && S.state.job.active)) return;
       e.preventDefault();
-      RO.jobRunner.rereadPage(d.id, page.index, (page.rotation || 0) + (e.key === ']' ? 90 : -90));
+      RO.jobRunner.rereadPage(d.id, page.index, { rotation: (page.rotation || 0) + (e.key === ']' ? 90 : -90), deskew: page.deskewState !== 'disabled' });
     });
     render();
   }

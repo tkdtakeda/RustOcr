@@ -114,6 +114,7 @@
 }
 
 button.badge { cursor: pointer; }
+button.badge:disabled { cursor: not-allowed; opacity: 0.55; }
 .badge.ok { background: var(--color-ok-weak); color: var(--color-ok); }
 .badge.warn { background: var(--color-warn-weak); color: var(--color-warn-strong); }
 .badge.run { background: var(--color-primary-weak); color: var(--color-primary); }

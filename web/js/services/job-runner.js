@@ -54,8 +54,9 @@
 
   const TURN_WORD = { 90: '右に 90°', 180: '180°', 270: '左に 90°' };
 
-  /** 1 ページだけを、指定の向き（元の画像を時計回りに回す角度）で読み直す。結果は差し替え、元に戻せる。 */
-  async function rereadPage(docId, pageIndex, rotation) {
+  /** 1 ページだけを読み直す。結果は差し替え、元に戻せる。
+      how.rotation：傾きを直した後に時計回りに回す角度（90° 単位）、how.deskew：傾きを自動で直すか、how.label：通知の文 */
+  async function rereadPage(docId, pageIndex, how) {
     if (S.state.job && S.state.job.active) {
       RO.bus.emit('toast', { kind: 'warn', text: 'いまの読み取りが終わってから実行してください' });
       return;
@@ -63,13 +64,14 @@
     const d = S.doc(docId);
     const previous = d && d.pages.find((p) => p.index === pageIndex);
     if (!previous) return;
-    const options = Object.assign(optionsFromSettings(), { target: { page: pageIndex, rotation: ((rotation % 360) + 360) % 360 } });
+    const rotation = ((((how.rotation || 0) % 360) + 360) % 360);
+    const options = Object.assign(optionsFromSettings(), { target: { page: pageIndex, rotation, deskew: how.deskew !== false } });
     const startedAt = Date.now();
     const prevJob = S.state.job;
     previous.rereading = true;
     S.updateDoc(d.id, {});
     S.setJob({ active: true, id: null, docIds: [d.id], startedAt, snapshot: null, sending: true, options,
-      target: { docId: d.id, page: pageIndex, rotation: options.target.rotation, previous, prevResult: prevJob && prevJob.result, prevJobId: d.jobId, prevFileIndex: d.fileIndex } });
+      target: { docId: d.id, page: pageIndex, rotation, label: how.label || (rotation === 0 ? '元の向き' : TURN_WORD[rotation] + ' 回した向き') + 'で読み直しました', previous, prevResult: prevJob && prevJob.result, prevJobId: d.jobId, prevFileIndex: d.fileIndex } });
     let created;
     try {
       created = await RO.api.createJob([d], options);
@@ -102,10 +104,9 @@
       return;
     }
     if (S.state.currentDocId === d.id && S.state.currentPage === t.page) S.selectPage(t.page);
-    const word = t.rotation === 0 ? '元の向き' : TURN_WORD[t.rotation] + ' 回した向き';
     RO.bus.emit('toast', {
       kind: 'ok',
-      text: (d.pageTotal > 1 ? (t.page + 1) + ' ページ目を' : '') + word + 'で読み直しました（' + fresh.lines.length + ' 行）',
+      text: (d.pageTotal > 1 ? (t.page + 1) + ' ページ目を' : '') + t.label + '（' + fresh.lines.length + ' 行）',
       action: { label: '元に戻す', run: () => replacePage(d, t.previous) },
     });
   }
@@ -187,6 +188,8 @@
       rotation: p.rotation || 0,
       rotationOrigin: p.rotation_origin || 'none',
       orientationConfidence: p.orientation_confidence,
+      skew: typeof p.skew === 'number' ? p.skew : null,
+      deskewState: p.deskew_state || 'off',
       imageUrl: RO.api.pageImageUrl(jobId, fileIndex, p.index),
       lines: p.lines.map((l) => ({
         orig: l.text,

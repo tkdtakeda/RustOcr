@@ -14,7 +14,7 @@ use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 
 use super::geometry::crop_quad;
-use super::{OcrEngine, OcrError, OcrOptions, OcrStage, ProgressSink, TextLine};
+use super::{OcrEngine, OcrError, OcrOptions, OcrStage, ProgressSink, Quad, TextLine};
 
 /// 使うモデルファイルの場所。
 #[derive(Debug, Clone)]
@@ -58,19 +58,22 @@ impl OcrEngine for PpOcrEngine {
         sink: &dyn ProgressSink,
     ) -> Result<Vec<TextLine>, OcrError> {
         sink.report(OcrStage::Detect, 0, 1);
-        let (min_side, max_side) = options.quality.det_sides();
-        let quads = self.det.detect(
-            image,
-            &det::DetParams {
-                min_side,
-                max_side,
-                thresh: 0.3,
-                box_thresh: options.box_thresh,
-                unclip_ratio: options.unclip_ratio,
-                max_candidates: 1000,
-            },
-        )?;
+        let quads = self.detect(image, options)?;
         sink.report(OcrStage::Detect, 1, 1);
+        self.recognize_regions(image, quads, options, sink)
+    }
+
+    fn find_text_regions(&mut self, image: &RgbImage, options: &OcrOptions) -> Result<Option<Vec<Quad>>, OcrError> {
+        self.detect(image, options).map(Some)
+    }
+
+    fn recognize_regions(
+        &mut self,
+        image: &RgbImage,
+        quads: Vec<Quad>,
+        options: &OcrOptions,
+        sink: &dyn ProgressSink,
+    ) -> Result<Vec<TextLine>, OcrError> {
         if sink.is_cancelled() {
             return Err(OcrError::Cancelled);
         }
@@ -102,6 +105,23 @@ impl OcrEngine for PpOcrEngine {
             .map(|((quad, vertical), (text, score))| TextLine { text, score, quad, vertical, source: "ocr", row: 0 })
             .collect();
         Ok(super::layout::reading_order(lines, page_flipped))
+    }
+}
+
+impl PpOcrEngine {
+    fn detect(&mut self, image: &RgbImage, options: &OcrOptions) -> Result<Vec<Quad>, OcrError> {
+        let (min_side, max_side) = options.quality.det_sides();
+        self.det.detect(
+            image,
+            &det::DetParams {
+                min_side,
+                max_side,
+                thresh: 0.3,
+                box_thresh: options.box_thresh,
+                unclip_ratio: options.unclip_ratio,
+                max_candidates: 1000,
+            },
+        )
     }
 }
 
