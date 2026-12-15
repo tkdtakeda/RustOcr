@@ -6,7 +6,7 @@
   const { el, icon, clear, duration, clock } = RO.util;
 
   const STEP_LABEL = {
-    waiting: '開始待ち', loading: '読み込み中', detect: '文字の場所を検出中', classify: '行の向きを判定中', recognize: '文字を認識中', finished: '完了',
+    waiting: '開始待ち', loading: '読み込み中', orient: 'ページの向きを確認中', detect: '文字の場所を検出中', classify: '行の向きを判定中', recognize: '文字を認識中', finished: '完了',
   };
 
   let els = {};
@@ -87,7 +87,7 @@
       if (['done', 'failed', 'cancelled'].includes(f.status)) sum += 1;
       else if (i === p.file_index && f.status === 'running') {
         const pages = f.page_total || 1;
-        const stepPart = { loading: 0.05, detect: 0.2, classify: 0.3, recognize: 0.3 + 0.7 * (p.total ? p.done / p.total : 0) }[p.step] || 0;
+        const stepPart = { loading: 0.05, orient: 0.1, detect: 0.2, classify: 0.3, recognize: 0.3 + 0.7 * (p.total ? p.done / p.total : 0) }[p.step] || 0;
         sum += (f.pages.length + stepPart) / pages;
       }
     });

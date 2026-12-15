@@ -137,6 +137,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .files-pane[hidden] { display: none; }
 
 .viewer-pane {
+  container-type: inline-size; /* 狭いときは札を短くして、ファイル名を残す */
   flex: 1;
   min-width: 0;
   display: flex;
@@ -218,4 +219,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* 右の結果欄が狭いとき（設定パネルを開いた 1366px 幅など）は、見出しを「30 行」だけにする */
 @container (max-width: 460px) {
   .text-pane .when-wide { display: none; }
+}
+
+/* 画像の欄が狭いとき（ファイル一覧を開いた 1366px 幅など）は、札をアイコンだけにする（詳しくはマウスを載せると出る） */
+.viewer-pane .doc-name { min-width: 6em; }
+@container (max-width: 620px) {
+  .viewer-pane .when-wide { display: none; }
 }

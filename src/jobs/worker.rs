@@ -7,8 +7,9 @@ use std::time::Instant;
 
 use image::{RgbImage, imageops::FilterType};
 
-use super::{FileStatus, Job, JobOptions, JobState, PageResult, Step, Store, now_ms};
+use super::{FileStatus, Job, JobOptions, JobState, OcrParts, PageResult, Step, Store, now_ms};
 use crate::input::LoaderRegistry;
+use crate::ocr::orientation::{PageOrienter, rotate_cw};
 use crate::ocr::{OcrEngine, OcrError, OcrStage, ProgressSink};
 
 /// 画面に送る確認用画像の長辺の上限（ピクセル）。
@@ -17,7 +18,15 @@ const PREVIEW_MAX_SIDE: u32 = 2400;
 pub struct Worker {
     store: Arc<Mutex<Store>>,
     engine: Mutex<Option<Box<dyn OcrEngine>>>,
+    orienter: Mutex<Option<Box<dyn PageOrienter>>>,
     loaders: Arc<LoaderRegistry>,
+}
+
+/// ページをどの向きで読むか。
+struct Turn {
+    rotation: u16,
+    origin: &'static str,
+    confidence: Option<f32>,
 }
 
 /// OCR からの進み具合をジョブへ書き込む。
@@ -42,8 +51,34 @@ impl ProgressSink for JobSink<'_> {
 }
 
 impl Worker {
-    pub fn new(store: Arc<Mutex<Store>>, engine: Option<Box<dyn OcrEngine>>, loaders: Arc<LoaderRegistry>) -> Self {
-        Self { store, engine: Mutex::new(engine), loaders }
+    pub fn new(store: Arc<Mutex<Store>>, parts: Option<OcrParts>, loaders: Arc<LoaderRegistry>) -> Self {
+        let (engine, orienter) = match parts {
+            Some(p) => (Some(p.engine), p.orienter),
+            None => (None, None),
+        };
+        Self { store, engine: Mutex::new(engine), orienter: Mutex::new(orienter), loaders }
+    }
+
+    /// 指定があればその向き、無ければ（設定が有効なら）推定した向き。推定の失敗は「回さない」で続ける。
+    fn decide_turn(&self, id: u64, image: &RgbImage, options: &JobOptions) -> Turn {
+        if let Some(t) = options.target {
+            return Turn { rotation: t.rotation, origin: "manual", confidence: None };
+        }
+        let none = Turn { rotation: 0, origin: "none", confidence: None };
+        if !options.auto_rotate_page {
+            return none;
+        }
+        let mut guard = self.orienter.lock().unwrap();
+        let Some(orienter) = guard.as_mut() else { return none };
+        self.update(id, |j| j.progress.step = Step::Orient);
+        match orienter.estimate(image) {
+            Ok(o) if o.rotate_cw != 0 => Turn { rotation: o.rotate_cw, origin: "auto", confidence: Some(o.confidence) },
+            Ok(o) => Turn { confidence: Some(o.confidence), ..none },
+            Err(e) => {
+                tracing::warn!("ページの向きを推定できませんでした：{e}");
+                none
+            }
+        }
     }
 
     fn update(&self, id: u64, f: impl FnOnce(&mut Job)) {
@@ -128,6 +163,9 @@ impl Worker {
 
         let sink = JobSink { worker: self, id, cancel: cancel.clone() };
         for pi in 0..total {
+            if options.target.is_some_and(|t| t.page != pi) {
+                continue;
+            }
             if cancel.load(Ordering::SeqCst) {
                 self.update(id, |j| j.files[fi].status = FileStatus::Cancelled);
                 return;
@@ -143,9 +181,15 @@ impl Worker {
                 Ok(p) => p,
                 Err(e) => return self.fail(id, fi, format!("{} ページ目：{e}", pi + 1)),
             };
+            let mut image = page.image;
+            let mut turn = Turn { rotation: 0, origin: "none", confidence: None };
             let (source, lines) = match page.embedded_text {
                 Some(lines) => ("pdf-text", lines),
                 None => {
+                    turn = self.decide_turn(id, &image, options);
+                    if let Some(rotated) = rotate_cw(&image, turn.rotation) {
+                        image = rotated;
+                    }
                     let mut guard = self.engine.lock().unwrap();
                     let Some(engine) = guard.as_mut() else {
                         return self.fail(
@@ -154,7 +198,7 @@ impl Worker {
                             "OCR エンジンを準備できていません（画面右上の「エンジン」の表示を確認してください）".into(),
                         );
                     };
-                    match engine.recognize(&page.image, &options.ocr, &sink) {
+                    match engine.recognize(&image, &options.ocr, &sink) {
                         Ok(lines) => ("ocr", lines),
                         Err(OcrError::Cancelled) => {
                             self.update(id, |j| j.files[fi].status = FileStatus::Cancelled);
@@ -164,13 +208,16 @@ impl Worker {
                     }
                 }
             };
-            let preview = Arc::new(encode_preview(&page.image));
+            let preview = Arc::new(encode_preview(&image));
             let result = PageResult {
                 index: pi,
-                width: page.image.width(),
-                height: page.image.height(),
+                width: image.width(),
+                height: image.height(),
                 source,
                 elapsed_ms: started.elapsed().as_millis() as u64,
+                rotation: turn.rotation,
+                rotation_origin: turn.origin,
+                orientation_confidence: turn.confidence,
                 lines,
                 preview_jpeg: preview,
             };

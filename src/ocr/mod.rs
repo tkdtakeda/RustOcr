@@ -4,8 +4,10 @@
 //! 新しいエンジン（例：PaddleOCR-VL を呼ぶ外部プロセス）を足すときは
 //! `OcrEngine` を実装し、`main.rs` の組み立てで登録するだけでよい。
 
+pub mod doc_orientation;
 pub mod geometry;
 pub mod layout;
+pub mod orientation;
 pub mod ppocr;
 
 use image::RgbImage;

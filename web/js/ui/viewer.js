@@ -20,17 +20,45 @@
       el('button', { type: 'button', class: 'icon-btn small', title: '次のページ（PageDown）', disabled: !has(cur + 1), onclick: () => S.selectPage(cur + 1) }, icon('fa-chevron-right')));
   }
 
+  const TURN_WORD = { 90: '右に 90°', 180: '180°', 270: '左に 90°' };
+
+  /** 向きを直したことの表示（直していなければ出さない） */
+  function rotationBadge(page) {
+    if (!page.rotation) return null;
+    const auto = page.rotationOrigin === 'auto';
+    const conf = page.orientationConfidence ? '（確からしさ ' + Math.round(page.orientationConfidence * 100) + '%）' : '';
+    return el('span', { class: 'badge info', title: (auto ? '横向き・逆さまのページを自動で' + TURN_WORD[page.rotation] + '回してから読みました' + conf : '指定の向きで読みました') + '。違うときは右の回転ボタンで読み直せます' },
+      icon('fa-rotate'), el('span', {}, auto ? el('span', { class: 'when-wide', text: '自動で' }) : null, TURN_WORD[page.rotation]));
+  }
+
+  /** 左右に 90° 回して、このページだけ読み直すボタン */
+  function rotateButtons(d, page) {
+    const busy = S.state.job && S.state.job.active;
+    const reason = page.source === 'pdf-text' ? 'PDF の文字データをそのまま使っているので、回す必要はありません'
+      : busy ? '読み取り中は使えません。終わってから押してください' : '';
+    const btn = (delta, iconName, word) => el('button', {
+      type: 'button', class: 'icon-btn small', disabled: !!reason,
+      title: reason || word + 'に 90° 回して、このページを読み直す（' + (delta > 0 ? ']' : '[') + '）',
+      'aria-label': word + 'に回して読み直す',
+      onclick: () => RO.jobRunner.rereadPage(d.id, page.index, (page.rotation || 0) + delta),
+    }, icon(iconName));
+    return [btn(-90, 'fa-rotate-left', '左'), btn(90, 'fa-rotate-right', '右')];
+  }
+
   function renderBar(d, page) {
     clear(bar);
     if (!d) return;
-    bar.append(icon(d.ext === 'pdf' ? 'fa-file-pdf' : 'fa-image'), el('span', { class: 'grow', text: d.name, title: d.name }));
+    bar.append(icon(d.ext === 'pdf' ? 'fa-file-pdf' : 'fa-image'), el('span', { class: 'grow doc-name', text: d.name, title: d.name }));
     const nav = pageTitle(d);
     if (nav) bar.append(nav);
     if (page) {
-      bar.append(el('span', { class: 'badge ' + (page.source === 'pdf-text' ? 'info' : ''), title: page.source === 'pdf-text' ? 'PDF に入っていた文字をそのまま使いました（OCR はしていません）' : '読み取りにかかった時間' },
+      const size = '画像 ' + page.width + '×' + page.height + ' px';
+      bar.append(el('span', { class: 'badge ' + (page.source === 'pdf-text' ? 'info' : ''), title: (page.source === 'pdf-text' ? 'PDF に入っていた文字をそのまま使いました（OCR はしていません）' : '読み取りにかかった時間') + '・' + size },
         icon(page.source === 'pdf-text' ? 'fa-file-lines' : 'fa-stopwatch'),
-        page.source === 'pdf-text' ? 'PDF の文字' : 'OCR ' + (page.elapsedMs / 1000).toFixed(1) + ' 秒'));
-      bar.append(el('span', { class: 'badge', title: '画像の大きさ' }, page.width + '×' + page.height + ' px'));
+        el('span', { class: 'when-wide', text: page.source === 'pdf-text' ? 'PDF の文字' : 'OCR ' + (page.elapsedMs / 1000).toFixed(1) + ' 秒' })));
+      const rb = rotationBadge(page);
+      if (rb) bar.append(rb);
+      bar.append(...rotateButtons(d, page), el('span', { class: 'bar-sep', 'aria-hidden': 'true' }));
     }
     bar.append(
       el('button', { type: 'button', class: 'icon-btn small' + (S.state.ui.showBoxes ? ' is-on' : ''), title: S.state.ui.showBoxes ? '枠を隠す（選んだ行の枠だけ出す）' : '枠を出す', 'aria-pressed': String(S.state.ui.showBoxes), onclick: () => S.setUi('showBoxes', !S.state.ui.showBoxes) }, icon('fa-draw-polygon')),
@@ -82,6 +110,9 @@
     svg.addEventListener('mouseover', (e) => { const i = e.target.dataset && e.target.dataset.index; if (i !== undefined) RO.bus.emit('line:hover', { line: Number(i), origin: 'viewer' }); });
     svg.addEventListener('mouseleave', () => RO.bus.emit('line:hover', { line: -1, origin: 'viewer' }));
     wrap.append(svg);
+    if (page.rereading) {
+      wrap.append(el('div', { class: 'page-busy', role: 'status' }, el('span', {}, icon('fa-spinner fa-spin'), '向きを変えて読み直しています…')));
+    }
     return wrap;
   }
 
@@ -160,6 +191,22 @@
     RO.bus.on('line:selected', highlight);
     RO.bus.on('line:hover', hover);
     window.addEventListener('resize', () => { clearTimeout(init.t); init.t = setTimeout(render, 120); });
+    // 読み取りの開始・終了で、回転ボタンの使える／使えないを切り替える
+    let wasActive = false;
+    RO.bus.on('job:changed', (job) => {
+      const active = !!(job && job.active);
+      if (active !== wasActive) { wasActive = active; renderBar(S.currentDoc(), S.currentPageData()); }
+    });
+    // [ ] で左右に回して読み直す（入力欄にいるときは効かない）
+    document.addEventListener('keydown', (e) => {
+      if ((e.key !== '[' && e.key !== ']') || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const d = S.currentDoc();
+      const page = S.currentPageData();
+      if (!d || !page || page.source === 'pdf-text' || (S.state.job && S.state.job.active)) return;
+      e.preventDefault();
+      RO.jobRunner.rereadPage(d.id, page.index, (page.rotation || 0) + (e.key === ']' ? 90 : -90));
+    });
     render();
   }
 

@@ -121,6 +121,8 @@
           text: textOf(d),
           pages: d.pages.map((p) => ({
             page: p.index + 1, width: p.width, height: p.height, source: p.source,
+            // 座標（quad）は、元の画像を時計回りに rotation 度回した画像（画面に出した画像）のもの
+            rotation: p.rotation || 0, rotation_origin: p.rotationOrigin || 'none',
             lines: p.lines.map((l) => ({ text: l.text, original_text: l.orig, score: l.score, row: l.row, vertical: l.vertical, edited: l.edited, quad: l.quad })),
           })),
         })),

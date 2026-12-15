@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use rust_ocr::app::{AppPaths, build_engine, build_loaders};
+use rust_ocr::app::{AppPaths, build_loaders, build_ocr};
 use rust_ocr::http::{AppState, router};
 use rust_ocr::jobs::JobManager;
 use tokio::sync::Notify;
@@ -33,9 +33,14 @@ async fn main() -> anyhow::Result<()> {
     let paths = AppPaths::discover();
     println!("画面のフォルダ：{}", paths.web.display());
     let loaders = build_loaders(&paths);
-    let engine = build_engine(&paths);
-    match &engine {
-        Ok(e) => println!("OCR エンジン：{}", e.name()),
+    let ocr = build_ocr(&paths);
+    match &ocr {
+        Ok(p) => {
+            println!("OCR エンジン：{}", p.engine.name());
+            if let Some(o) = &p.orienter {
+                println!("ページの向き：{}（横向き・逆さまのページを自動で直します）", o.name());
+            }
+        }
         Err(r) => println!("OCR エンジンを準備できませんでした：{r}"),
     }
     for f in loaders.formats().iter().filter(|f| !f.available) {
@@ -43,7 +48,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let shutdown = Arc::new(Notify::new());
-    let state = AppState { jobs: JobManager::start(engine, loaders.clone()), loaders, shutdown: shutdown.clone() };
+    let state = AppState { jobs: JobManager::start(ocr, loaders.clone()), loaders, shutdown: shutdown.clone() };
     let app = router(state, paths.web.clone());
 
     let (listener, bound) = bind(port).await?;

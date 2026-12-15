@@ -26,7 +26,7 @@ function check(ok, label) {
   const shot = (name) => page.screenshot({ path: path.join(SHOTS, name + '.png') });
   const state = () => page.evaluate(() => {
     const S = window.RO.store;
-    return S.docs().map((d) => ({ name: d.name, status: d.status, pages: d.pages.map((p) => ({ source: p.source, lines: p.lines.map((l) => l.text), scores: p.lines.map((l) => l.score) })), review: S.reviewCount(d) }));
+    return S.docs().map((d) => ({ name: d.name, status: d.status, pages: d.pages.map((p) => ({ source: p.source, rotation: p.rotation, rotationOrigin: p.rotationOrigin, lines: p.lines.map((l) => l.text), scores: p.lines.map((l) => l.score) })), review: S.reviewCount(d) }));
   });
 
   console.log('1. 起動');
@@ -39,9 +39,9 @@ function check(ok, label) {
 
   console.log('2. サンプルを読み込む');
   await page.click('text=まずはサンプルで試す');
-  await page.waitForFunction(() => window.RO.store.docs().length === 9, null, { timeout: 10000 });
-  check(true, 'サンプル 9 件が入った');
-  check((await page.textContent('#cta')).includes('9 件を読み取る'), '主ボタンが「9 件を読み取る」に変わる');
+  await page.waitForFunction(() => window.RO.store.docs().length === 10, null, { timeout: 10000 });
+  check(true, 'サンプル 10 件が入った');
+  check((await page.textContent('#cta')).includes('10 件を読み取る'), '主ボタンが「10 件を読み取る」に変わる');
   check(await page.isVisible('#files-pane'), '複数件なのでファイル一覧が開いている');
   await shot('02-loaded');
 
@@ -61,12 +61,41 @@ function check(ok, label) {
   check(byName['text-layer.pdf'].pages.every((p) => p.source === 'pdf-text'), '文字データ入り PDF は OCR せずに取り出す');
   check(byName['vertical.png'].pages[0].lines[0].startsWith('吾輩'), '縦書きは右の列から読む：' + byName['vertical.png'].pages[0].lines[0]);
   check(byName['upside-down.png'].pages[0].lines[0].includes('お知らせ'), '逆さまのスキャンも上から読む：' + byName['upside-down.png'].pages[0].lines[0]);
+  const side = byName['sideways.png'].pages[0];
+  check(side.rotation === 270 && side.rotationOrigin === 'auto' && side.lines[0].includes('見積書'), '横向きのスキャンは自動で正しい向きに直して読む：' + side.rotation + '°・' + side.lines[0]);
+  check(byName['vertical.png'].pages[0].rotation === 0, '縦書きのページは横向きと取り違えて回さない');
   check(byName['invoice.png'].pages[0].lines.some((t) => t.includes('コピー用紙')), '長音の補正が効いている（コピー用紙）');
   check(!docs.some((d) => d.pages.some((p) => p.lines.some((t) => /[请议单额]/.test(t)))), '簡体字を日本の字体に直している（請・議・単・額）');
   for (const d of docs) console.log('     ' + d.name + ' → ' + d.pages.map((p) => p.lines.join(' / ')).join(' ‖ ').slice(0, 160));
   await page.click('.file-row:has-text("invoice.png")');
   await page.waitForTimeout(300);
   await shot('04-done-invoice');
+
+  console.log('3b. 向きを変えて読み直す');
+  await page.click('.file-row:has-text("sideways.png")');
+  await page.waitForTimeout(200);
+  check(await page.isVisible('#viewer-pane .badge:has-text("自動で左に 90°")'), '自動で回したページには「自動で左に 90°」の札が出る');
+  await shot('03b-sideways');
+  await page.click('.file-row:has-text("text-layer.pdf")');
+  await page.waitForTimeout(200);
+  check(await page.isDisabled('#viewer-pane button[aria-label="右に回して読み直す"]'), 'PDF の文字データのページは回転ボタンが使えない（理由付き）');
+  await page.click('.file-row:has-text("invoice.png")');
+  await page.waitForTimeout(200);
+  const before = await page.evaluate(() => { const p = window.RO.store.currentPageData(); return { w: p.width, h: p.height, n: p.lines.length }; });
+  await page.click('#viewer-pane button[aria-label="右に回して読み直す"]');
+  await page.waitForSelector('.page-busy', { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => window.RO.store.state.job && !window.RO.store.state.job.active, null, { timeout: 60000 });
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => { const p = window.RO.store.currentPageData(); return { w: p.width, h: p.height, r: p.rotation, o: p.rotationOrigin, n: p.lines.length, busy: !!document.querySelector('.page-busy') }; });
+  check(after.w === before.h && after.h === before.w && after.r === 90 && after.o === 'manual' && !after.busy, '右に回すと、そのページだけ 90° 回して読み直す（' + before.w + '×' + before.h + ' → ' + after.w + '×' + after.h + '）');
+  check(await page.isVisible('.toast:has-text("読み直しました")'), '読み直したことを通知する');
+  await shot('03c-rotated');
+  await page.click('.toast:has-text("読み直しました") button:has-text("元に戻す")');
+  await page.waitForTimeout(200);
+  const undone = await page.evaluate(() => { const p = window.RO.store.currentPageData(); return { w: p.width, r: p.rotation, n: p.lines.length }; });
+  check(undone.w === before.w && undone.r === 0 && undone.n === before.n, '「元に戻す」で前の結果に戻る');
+  const others = await state();
+  check(others.filter((d) => d.status === 'done').length === 10, 'ほかの文書の結果はそのまま');
 
   console.log('4. 要確認を確かめて直す');
   const reviewBefore = await page.evaluate(() => window.RO.store.totalReviewCount());
@@ -138,7 +167,7 @@ function check(ok, label) {
   const left = await page.evaluate(() => window.RO.store.docs().map((d) => d.name));
   check(left.length === 1 && left[0] === '自分の画像.png', 'サンプルだけが消え、自分のファイルは残る');
   await page.click('.toast button:has-text("元に戻す")');
-  check((await page.evaluate(() => window.RO.store.docs().length)) === 10, '「元に戻す」で戻せる');
+  check((await page.evaluate(() => window.RO.store.docs().length)) === 11, '「元に戻す」で戻せる（サンプル 10 件＋自分のファイル）');
 
   console.log('8. 狭い画面');
   await page.setViewportSize({ width: 1280, height: 720 });

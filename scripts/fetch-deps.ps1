@@ -2,6 +2,7 @@
 #
 # すべて PyPI で公開されている wheel（zip 形式）から必要なファイルだけを取り出す。
 #   - rapidocr        : PP-OCR の ONNX モデル（Apache-2.0）
+#   - rapid-orientation : ページの向き（0/90/180/270°）の推定モデル（Apache-2.0）
 #   - onnxruntime     : onnxruntime.dll（MIT）
 #   - pypdfium2       : pdfium.dll（BSD-3 / Apache-2.0）
 # ダウンロードした wheel は PyPI が公開する SHA256 と照合してから使う。
@@ -35,6 +36,14 @@ $Packages = @(
             'rapidocr/models/PP-OCRv6_det_small.onnx'              = (Join-Path $ModelsDir 'PP-OCRv6_det_small.onnx')
             'rapidocr/models/PP-OCRv6_rec_small.onnx'              = (Join-Path $ModelsDir 'PP-OCRv6_rec_small.onnx')
             'rapidocr/models/ch_ppocr_mobile_v2.0_cls_mobile.onnx' = (Join-Path $ModelsDir 'ch_ppocr_mobile_v2.0_cls_mobile.onnx')
+        }
+    },
+    @{
+        Name    = 'rapid-orientation'
+        Version = '0.0.11'
+        Match   = 'py3-none-any.whl'
+        Files   = [ordered]@{
+            'rapid_orientation/models/rapid_orientation.onnx' = (Join-Path $ModelsDir 'rapid_orientation.onnx')
         }
     },
     @{

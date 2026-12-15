@@ -4,8 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::input::{LoaderRegistry, default_registry};
-use crate::ocr::OcrEngine;
+use crate::jobs::OcrParts;
+use crate::ocr::doc_orientation::DocOrientationClassifier;
+use crate::ocr::orientation::PageOrienter;
 use crate::ocr::ppocr::{ModelFiles, PpOcrEngine};
+
+/// ページの向きの推定に使うモデル（無ければ自動では回さない）。
+const ORIENTATION_MODEL: &str = "rapid_orientation.onnx";
 
 /// アプリが使うフォルダ。
 #[derive(Debug, Clone)]
@@ -58,8 +63,9 @@ fn onnxruntime_path(dir: &Path) -> PathBuf {
     }
 }
 
-/// OCR エンジンを用意する。失敗したら、画面に出す理由を返す。
-pub fn build_engine(paths: &AppPaths) -> Result<Box<dyn OcrEngine>, String> {
+/// OCR エンジンと向きの推定を用意する。エンジンが用意できなければ、画面に出す理由を返す。
+/// 向きの推定は任意：モデルが無い・読めないときは None（理由は起動時に表示）。
+pub fn build_ocr(paths: &AppPaths) -> Result<OcrParts, String> {
     let lib = onnxruntime_path(&paths.runtime);
     if !lib.exists() {
         return Err(format!("{} がありません。build.bat を実行して部品をそろえてください", lib.display()));
@@ -74,7 +80,20 @@ pub fn build_engine(paths: &AppPaths) -> Result<Box<dyn OcrEngine>, String> {
         .find(|m| m.det.exists() && m.rec.exists())
         .ok_or_else(|| format!("{} に PP-OCRv6 のモデルがありません。build.bat を実行してください", paths.models.display()))?;
     let engine = PpOcrEngine::load(&env, &files).map_err(|e| e.to_string())?;
-    Ok(Box::new(engine))
+    let ori_path = paths.models.join(ORIENTATION_MODEL);
+    let orienter: Option<Box<dyn PageOrienter>> = if ori_path.exists() {
+        match DocOrientationClassifier::load(&env, &ori_path) {
+            Ok(o) => Some(Box::new(o)),
+            Err(e) => {
+                println!("ページの向きの推定を使えません：{e}");
+                None
+            }
+        }
+    } else {
+        println!("ページの向きの推定を使えません：{} がありません（build.bat で取得できます）", ori_path.display());
+        None
+    };
+    Ok(OcrParts { engine: Box::new(engine), orienter })
 }
 
 pub fn build_loaders(paths: &AppPaths) -> Arc<LoaderRegistry> {

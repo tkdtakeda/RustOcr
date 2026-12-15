@@ -20,6 +20,8 @@
         drop_score: Math.max(0, Math.min(1, s.dropScore / 100)),
       },
       load: { pdf_dpi: Number(s.pdfDpi) || 200, pdf_use_text_layer: !!s.pdfUseTextLayer },
+      // 「向きを自動で直す」1 つで、ページの向き（90° 単位）と行の向き（180°）の両方を切り替える
+      auto_rotate_page: !!s.useAngleCls,
     };
   }
 
@@ -48,6 +50,70 @@
     S.setJob(Object.assign({}, S.state.job, { id: created.id, sending: false }));
     failures = 0;
     poll();
+  }
+
+  const TURN_WORD = { 90: '右に 90°', 180: '180°', 270: '左に 90°' };
+
+  /** 1 ページだけを、指定の向き（元の画像を時計回りに回す角度）で読み直す。結果は差し替え、元に戻せる。 */
+  async function rereadPage(docId, pageIndex, rotation) {
+    if (S.state.job && S.state.job.active) {
+      RO.bus.emit('toast', { kind: 'warn', text: 'いまの読み取りが終わってから実行してください' });
+      return;
+    }
+    const d = S.doc(docId);
+    const previous = d && d.pages.find((p) => p.index === pageIndex);
+    if (!previous) return;
+    const options = Object.assign(optionsFromSettings(), { target: { page: pageIndex, rotation: ((rotation % 360) + 360) % 360 } });
+    const startedAt = Date.now();
+    const prevJob = S.state.job;
+    previous.rereading = true;
+    S.updateDoc(d.id, {});
+    S.setJob({ active: true, id: null, docIds: [d.id], startedAt, snapshot: null, sending: true, options,
+      target: { docId: d.id, page: pageIndex, rotation: options.target.rotation, previous, prevResult: prevJob && prevJob.result, prevJobId: d.jobId, prevFileIndex: d.fileIndex } });
+    let created;
+    try {
+      created = await RO.api.createJob([d], options);
+    } catch (e) {
+      previous.rereading = false;
+      S.updateDoc(d.id, {});
+      S.setJob(Object.assign({}, prevJob || {}, { active: false }));
+      RO.bus.emit('toast', { kind: 'fail', text: e.message });
+      return;
+    }
+    S.updateDoc(d.id, { jobId: created.id, fileIndex: 0 });
+    S.setJob(Object.assign({}, S.state.job, { id: created.id, sending: false }));
+    failures = 0;
+    poll();
+  }
+
+  /** ページの読み直しの後始末：差し替えを知らせて「元に戻す」を出す。失敗したら元のまま。 */
+  function finishReread(job, snap, errorText) {
+    const t = job.target;
+    const d = S.doc(t.docId);
+    S.setJob({ active: false, id: job.id, docIds: job.docIds, startedAt: job.startedAt, finishedAt: Date.now(), snapshot: snap, result: t.prevResult });
+    if (!d) return;
+    t.previous.rereading = false;
+    const fresh = d.pages.find((p) => p.index === t.page && p.jobId === job.id);
+    if (!fresh) {
+      // 元のページは残っている。文書の紐付けも元に戻す
+      S.updateDoc(d.id, { jobId: t.prevJobId, fileIndex: t.prevFileIndex });
+      const f = snap && snap.files[0];
+      RO.bus.emit('toast', { kind: 'fail', text: (t.page + 1) + ' ページ目を読み直せませんでした：' + ((f && f.error) || errorText || '中止しました') });
+      return;
+    }
+    if (S.state.currentDocId === d.id && S.state.currentPage === t.page) S.selectPage(t.page);
+    const word = t.rotation === 0 ? '元の向き' : TURN_WORD[t.rotation] + ' 回した向き';
+    RO.bus.emit('toast', {
+      kind: 'ok',
+      text: (d.pageTotal > 1 ? (t.page + 1) + ' ページ目を' : '') + word + 'で読み直しました（' + fresh.lines.length + ' 行）',
+      action: { label: '元に戻す', run: () => replacePage(d, t.previous) },
+    });
+  }
+
+  function replacePage(d, page) {
+    d.pages = d.pages.filter((p) => p.index !== page.index).concat([page]).sort((a, b) => a.index - b.index);
+    S.updateDoc(d.id, { pages: d.pages });
+    if (S.state.currentDocId === d.id && S.state.currentPage === page.index) S.selectPage(page.index);
   }
 
   async function cancel() {
@@ -93,12 +159,19 @@
       const d = S.doc(docId);
       const f = snap.files[fi];
       if (!d || !f || d.jobId !== snap.id) return;
+      // このジョブの結果として、まだ取り込んでいないページ（読み直しでは同じ番号のページを差し替える）
+      const fresh = f.pages.filter((p) => !d.pages.some((q) => q.index === p.index && q.jobId === snap.id));
+      if (job.target) {
+        if (fresh.length) for (const p of fresh) replacePage(d, toPage(snap.id, fi, p));
+        return;
+      }
       const status = f.status === 'waiting' ? 'queued' : f.status;
-      const newPages = f.pages.filter((p) => !d.pages.some((q) => q.index === p.index));
-      const changed = status !== d.status || newPages.length || f.page_total !== d.pageTotal || f.error !== d.error;
+      const changed = status !== d.status || fresh.length || f.page_total !== d.pageTotal || f.error !== d.error;
       if (!changed) return;
-      for (const p of newPages) d.pages.push(toPage(snap.id, fi, p));
-      d.pages.sort((a, b) => a.index - b.index);
+      if (fresh.length) {
+        d.pages = d.pages.filter((q) => !fresh.some((p) => p.index === q.index)).concat(fresh.map((p) => toPage(snap.id, fi, p)));
+        d.pages.sort((a, b) => a.index - b.index);
+      }
       S.updateDoc(docId, { status, error: f.error, format: f.format, pageTotal: f.page_total });
     });
   }
@@ -110,6 +183,10 @@
       height: p.height,
       source: p.source,
       elapsedMs: p.elapsed_ms,
+      jobId,
+      rotation: p.rotation || 0,
+      rotationOrigin: p.rotation_origin || 'none',
+      orientationConfidence: p.orientation_confidence,
       imageUrl: RO.api.pageImageUrl(jobId, fileIndex, p.index),
       lines: p.lines.map((l) => ({
         orig: l.text,
@@ -127,6 +204,7 @@
 
   function finish(job, snap, errorText) {
     clearTimeout(timer);
+    if (job.target) return finishReread(job, snap, errorText);
     const docs = job.docIds.map(S.doc).filter(Boolean);
     const count = (st) => docs.filter((d) => d.status === st).length;
     if (errorText) for (const d of docs) if (d.status === 'queued' || d.status === 'running') S.updateDoc(d.id, { status: 'failed', error: errorText });
@@ -156,5 +234,5 @@
     });
   }
 
-  RO.jobRunner = { run, cancel, optionsFromSettings };
+  RO.jobRunner = { run, rereadPage, cancel, optionsFromSettings };
 })();

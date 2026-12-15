@@ -7,14 +7,14 @@
 ## すぐ使う（Windows）
 
 1. **`build.bat` をダブルクリック**
-   - 初回だけ、モデルと DLL（約 45 MB）を PyPI から取得し、ビルドします（数分）。
+   - 初回だけ、モデルと DLL（約 52 MB）を PyPI から取得し、ビルドします（数分）。
    - 終わると `dist\RustOcr` フォルダができ、「今すぐ起動するか」を聞かれます。
 2. **`run.bat` をダブルクリック** → ブラウザで画面が開きます。
 3. 画面にファイルをドロップ（または `Ctrl+V` で貼り付け／クリックして選択）→ 右上の青いボタンを押すだけ。
 
 - 終了：画面右上の「︙ → 終了」、または黒いウインドウを閉じる。
 - 使い方は画面の `?`（または `F1`）の取扱説明書に「3 分で使う」からまとめています。
-- 動作確認用に、画面左下のフラスコ（サンプル）から 9 種類のサンプルを読み込めます。**サンプルだけを消す**ボタンもあります。
+- 動作確認用に、画面左下のフラスコ（サンプル）から 10 種類のサンプルを読み込めます。**サンプルだけを消す**ボタンもあります。
 
 ### 必要なもの
 
@@ -31,6 +31,7 @@
 | 置き場所 | ファイル | 取り出し元（PyPI の wheel = zip） |
 |---|---|---|
 | `models\` | `PP-OCRv6_det_small.onnx` / `PP-OCRv6_rec_small.onnx` / `ch_ppocr_mobile_v2.0_cls_mobile.onnx` | `rapidocr-3.10.1-py3-none-any.whl` の `rapidocr/models/` |
+| `models\` | `rapid_orientation.onnx`（ページの向きの推定。無くても動き、自動では回さないだけ） | `rapid_orientation-0.0.11-py3-none-any.whl` の `rapid_orientation/models/` |
 | `runtime\` | `onnxruntime.dll` / `onnxruntime_providers_shared.dll` | `onnxruntime-1.29.0-cp312-cp312-win_amd64.whl` の `onnxruntime/capi/` |
 | `runtime\` | `pdfium.dll` | `pypdfium2-5.15.2-py3-none-win_amd64.whl` の `pypdfium2_raw/` |
 
@@ -42,6 +43,8 @@
 | tif / tiff | 複数ページ・FAX（G3/G4）・CMYK にも対応 |
 | pdf | 文字データ入りの PDF はそれを取り出す（速く正確）。スキャン PDF は画像にして読み取り |
 | heic / avif | 未対応（理由と回避方法を画面に表示します） |
+
+**ページの向き**：横向き（90°）・逆さま（180°）に取り込んだページは、読み取る前に自動で正しい向きに直します（縦書きのページは回しません）。向きに自信が持てないときは回さないので、違うときは画像の上の回転ボタン（または `[` `]` キー）で、そのページだけ回して読み直せます。位置情報（CSV・JSON の座標）は、直した後の画像が基準です（JSON には回した角度も入ります）。
 
 **手書き文字について**：活字に比べると精度は下がります。確からしさが低い行には「要確認」の札が付くので、画像と見比べてその場で直してください（`F8` で次の要確認へ）。
 
@@ -64,6 +67,8 @@ src/                       Rust（バックエンド）
   jobs/                    読み取りの受付・進み具合・取り消し（1 本の作業スレッド）
   input/                   形式ごとの読み込み器（raster / tiff / pdf / 未対応形式）
   ocr/                     OCR エンジンの抽象（OcrEngine）・図形処理・読み順
+    orientation.rs         ページの向きの抽象（PageOrienter）と回転
+    doc_orientation.rs     向きの推定の実装（PP-LCNet・4 方向）
     ppocr/                 PP-OCR 実装（検出 det / 向き cls / 認識 rec）
 web/                       画面（HTML + CSS + 素の JavaScript、ビルド不要）
   js/core/                 名前空間・イベントバス・登録簿・状態（Store）
@@ -89,7 +94,8 @@ docs/                      レイアウト案 5 つと評価、残件
 | 取扱説明書の章 | `RO.helpChapters.register({...})` — `web/js/features/help-content.js` |
 | サンプル | `RO.sampleSets.register({...})` — `web/js/features/samples.js` |
 | 入力形式（例：HEIC） | Rust の `DocumentLoader` を実装し `input::default_registry` に登録 |
-| OCR エンジン（例：PaddleOCR-VL、GPU 版） | Rust の `OcrEngine` を実装し `app::build_engine` で選ぶ |
+| OCR エンジン（例：PaddleOCR-VL、GPU 版） | Rust の `OcrEngine` を実装し `app::build_ocr` で選ぶ |
+| ページの向きの推定（別のモデル） | Rust の `PageOrienter` を実装し `app::build_ocr` で選ぶ |
 
 ## 開発者向け
 
@@ -112,6 +118,7 @@ Linux / macOS では `runtime/` に `libonnxruntime.so|.dylib` と `libpdfium.so
 | もの | ライセンス |
 |---|---|
 | PP-OCR モデル（PaddleOCR / RapidOCR 配布） | Apache-2.0 |
+| 文書の向きの推定モデル（RapidAI rapid-orientation 配布） | Apache-2.0 |
 | ONNX Runtime | MIT |
 | PDFium（pypdfium2 配布） | BSD-3-Clause / Apache-2.0 |
 | Font Awesome Free | アイコン CC BY 4.0 / フォント SIL OFL 1.1 / コード MIT |

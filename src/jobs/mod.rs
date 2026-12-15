@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::input::{LoadOptions, LoaderRegistry};
+use crate::ocr::orientation::PageOrienter;
 use crate::ocr::{OcrEngine, OcrOptions, OcrStage, TextLine};
 
 /// 覚えておくジョブの数（古いものから消す）。
@@ -21,11 +22,36 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct JobOptions {
     pub ocr: OcrOptions,
     pub load: LoadOptions,
+    /// 横向き・逆さまのページを、読み取る前に正立させるか。
+    pub auto_rotate_page: bool,
+    /// 指定したときは、そのページだけを指定の向きで読み直す（画面の「回して読み直す」）。
+    pub target: Option<PageTarget>,
+}
+
+impl Default for JobOptions {
+    fn default() -> Self {
+        Self { ocr: OcrOptions::default(), load: LoadOptions::default(), auto_rotate_page: true, target: None }
+    }
+}
+
+/// 1 ページだけを、決めた向きで読み直す指定。
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct PageTarget {
+    /// 0 始まりのページ番号。
+    pub page: usize,
+    /// 元の画像を時計回りに回す角度（0 / 90 / 180 / 270）。
+    pub rotation: u16,
+}
+
+/// OCR の部品一式。向きの推定は無くても動く（モデルが無い場合）。
+pub struct OcrParts {
+    pub engine: Box<dyn OcrEngine>,
+    pub orienter: Option<Box<dyn PageOrienter>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -56,6 +82,8 @@ pub enum JobState {
 pub enum Step {
     Waiting,
     Loading,
+    /// ページの向きを確かめている
+    Orient,
     Detect,
     Classify,
     Recognize,
@@ -80,6 +108,12 @@ pub struct PageResult {
     /// 文字の出どころ（"ocr" | "pdf-text"）
     pub source: &'static str,
     pub elapsed_ms: u64,
+    /// 元の画像を時計回りに回した角度（座標・確認用画像は回した後のもの）。
+    pub rotation: u16,
+    /// 回した理由（"none" | "auto" | "manual"）。
+    pub rotation_origin: &'static str,
+    /// 自動で向きを推定したときの確からしさ。
+    pub orientation_confidence: Option<f32>,
     pub lines: Vec<TextLine>,
     #[serde(skip)]
     pub preview_jpeg: Arc<Vec<u8>>,
@@ -152,6 +186,8 @@ pub struct EngineStatus {
     pub ready: bool,
     pub name: String,
     pub reason: Option<String>,
+    /// ページの向きの推定に使う部品（無ければ None：自動では回さない）。
+    pub orienter: Option<String>,
 }
 
 #[derive(Clone)]
@@ -163,14 +199,19 @@ pub struct JobManager {
 
 impl JobManager {
     /// 処理用のスレッドを 1 本起こす。ジョブは届いた順に 1 つずつ処理する。
-    pub fn start(engine: Result<Box<dyn OcrEngine>, String>, loaders: Arc<LoaderRegistry>) -> Self {
-        let engine_status = match &engine {
-            Ok(e) => EngineStatus { ready: true, name: e.name(), reason: None },
-            Err(r) => EngineStatus { ready: false, name: "未準備".into(), reason: Some(r.clone()) },
+    pub fn start(parts: Result<OcrParts, String>, loaders: Arc<LoaderRegistry>) -> Self {
+        let engine_status = match &parts {
+            Ok(p) => EngineStatus {
+                ready: true,
+                name: p.engine.name(),
+                reason: None,
+                orienter: p.orienter.as_ref().map(|o| o.name()),
+            },
+            Err(r) => EngineStatus { ready: false, name: "未準備".into(), reason: Some(r.clone()), orienter: None },
         };
         let store = Arc::new(Mutex::new(Store { jobs: VecDeque::new(), next_id: 1 }));
         let (tx, rx) = mpsc::channel::<u64>();
-        let worker = worker::Worker::new(store.clone(), engine.ok(), loaders);
+        let worker = worker::Worker::new(store.clone(), parts.ok(), loaders);
         std::thread::Builder::new()
             .name("ocr-worker".into())
             .spawn(move || {

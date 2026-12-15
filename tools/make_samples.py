@@ -229,6 +229,8 @@ def main():
     handwriting(g, hand, rnd).save(OUT / "handwriting.png", optimize=True)
     photo(inv, rnd).save(OUT / "photo.jpg", quality=82)
     letter(g).rotate(180).save(OUT / "upside-down.png", optimize=True)
+    # 横向きに取り込んだスキャン：見積書を時計回りに 90° 回し、紙の地色を少し付ける
+    table(g).transpose(Image.Transpose.ROTATE_270).point(lambda v: min(v, 246)).save(OUT / "sideways.png", optimize=True)
     f1, f2 = fax_pages(g)
     f1.save(OUT / "fax-2pages.tif", compression="group4", save_all=True, append_images=[f2], dpi=(150, 150))
     scan1 = letter(g).convert("L").point(lambda v: min(255, v + 12)).convert("RGB")

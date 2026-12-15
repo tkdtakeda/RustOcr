@@ -561,3 +561,26 @@ kbd {
 
 .banner[hidden] { display: none; }
 .banner.warn { background: var(--color-warn-weak); color: var(--color-warn-strong); border-color: var(--color-warn); }
+
+/* ── ページの読み直し中（向きを変えて読み直す）：その場で覆って、終わるまで操作できないことを示す ── */
+.page-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.72);
+  line-height: normal;
+  animation: toast-in var(--dur-mid) var(--ease);
+}
+.page-busy span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 14px;
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-s);
+  font-weight: 600;
+}
+.pane-bar .bar-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: var(--color-border); }
