@@ -114,8 +114,10 @@ web/                       画面（HTML + CSS + 素の JavaScript、ビルド�
   samples/                 サンプル（tools/make_samples.py で再生成できます）
   vendor/fontawesome/      Font Awesome Free 7.3.1（オフラインで使うため同梱）
 tests/e2e.js               画面の通し確認（Playwright）
+tests/fixtures/            試験用のファイル
 tools/make_samples.py      サンプル画像・PDF の生成
 tools/check_bat.py         bat が cmd.exe で読める書き方か確認（括弧の中のラベル・飛び先・改行など）
+tools/make_pdf_fixtures.py 試験用の PDF（tests/fixtures/。回転指定・表示範囲のずれ）の生成
 docs/                      レイアウト案 5 つと評価、残件
 desktop/                   デスクトップ版（画面も Rust。GPUI / gpui-component）
   assets/icons/fa/         Font Awesome Free の SVG（実行ファイルに埋め込む）
