@@ -1,7 +1,0 @@
-error: rustc 1.99.0 is not supported by the following package:
-  rust-ocr-desktop@0.1.0 requires rustc 1.100
-
-
-[ERROR] cargo build failed. See the messages above.
-  If the message mentions fxc.exe or "Windows SDK", install the Windows SDK
-  (Visual Studio Installer - "Desktop development with C++" includes it).

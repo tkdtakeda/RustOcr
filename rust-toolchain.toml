@@ -1,6 +1,0 @@
-# デスクトップ画面（GPUI）が新しい Rust を必要とするため、版をそろえる。
-# rustup が初回の cargo 実行時に自動で取得する。
-[toolchain]
-channel = "1.100"
-profile = "minimal"
-components = ["clippy", "rustfmt"]
