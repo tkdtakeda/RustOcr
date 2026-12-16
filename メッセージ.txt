@@ -1,0 +1,24 @@
+=== [2/3] Fetching models and runtime DLLs ===
+[rapidocr 3.10.1]
+  - そろっています（取り直すときは -Force）
+[rapid-orientation 0.0.11]
+  - そろっています（取り直すときは -Force）
+[onnxruntime 1.29.0]
+  - そろっています（取り直すときは -Force）
+[onnxruntime-directml 1.24.4]
+  - そろっています（取り直すときは -Force）
+[pypdfium2 5.15.2]
+  - そろっています（取り直すときは -Force）
+
+必要なファイルがそろいました。
+
+=== [3/3] cargo build --release -p rust-ocr-desktop (first build takes 5-15 minutes) ===
+error: no such command: `+1.100`
+
+help: invoke `cargo` through `rustup` to handle `+toolchain` directives
+
+[ERROR] cargo build failed. See the messages above.
+  If the message mentions fxc.exe or "Windows SDK", install the Windows SDK
+  (Visual Studio Installer - "Desktop development with C++" includes it).
+
+Build stopped. Fix the problem above and run build-desktop.bat again.
