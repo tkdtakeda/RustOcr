@@ -67,6 +67,13 @@ fa_icons! {
     ArrowsRotate => "arrows-rotate",
     Minus => "minus",
     Plus => "plus",
+    FlaskVial => "flask-vial",
+    ClockRotateLeft => "clock-rotate-left",
+    CircleQuestion => "circle-question",
+    ArrowRotateLeft => "arrow-rotate-left",
+    ArrowRotateRight => "arrow-rotate-right",
+    TrashCan => "trash-can",
+    Broom => "broom",
 }
 
 #[cfg(test)]

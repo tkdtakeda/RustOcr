@@ -185,7 +185,7 @@ mod tests {
     use crate::settings::JoinSameRow;
 
     fn doc(name: &str, pages: Vec<PageView>) -> Doc {
-        let mut d = Doc::new(name.into(), vec![]);
+        let mut d = Doc::new(1, name.into(), vec![]);
         d.pages = pages;
         d
     }

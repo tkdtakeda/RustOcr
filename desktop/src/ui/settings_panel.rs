@@ -8,13 +8,11 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rust_ocr::ocr::QualityPreset;
 
 use super::app_view::{AppView, Flash};
-use super::toast::{ToastAction, ToastKind};
 use crate::filters;
 use crate::icons::Fa;
-use crate::settings::{JoinSameRow, Key, Settings};
+use crate::settings::{self, JoinSameRow, Key, Settings};
 use crate::theme::Palette;
 
 impl AppView {
@@ -32,7 +30,7 @@ impl AppView {
                     self.field(Key::Quality, "速さと精度", None, |this, cx| {
                         this.segmented(
                             "quality",
-                            &[(QualityPreset::Fast, "速さ優先"), (QualityPreset::Balanced, "標準"), (QualityPreset::Precise, "精度優先")],
+                            &settings::QUALITY_LABELS,
                             s.quality,
                             Key::Quality,
                             |s, v| s.quality = v,
@@ -117,12 +115,7 @@ impl AppView {
     fn reset_settings(&mut self, cx: &mut Context<Self>) {
         let before = self.model.settings.clone();
         let keep = Settings { export_format: before.export_format, last_dir: before.last_dir.clone(), ..Settings::default() };
-        self.replace_settings(keep, cx);
-        let action = ToastAction::new("元に戻す", move |this, cx| {
-            this.replace_settings(before.clone(), cx);
-            this.show_toast(ToastKind::Info, "設定を戻しました".into(), cx);
-        });
-        self.show_toast_with(ToastKind::Done, "設定を初期値に戻しました".into(), Some(action), cx);
+        self.replace_settings(keep, "設定を初期値に戻しました".into(), cx);
     }
 
     /// 開け閉めできる塊。見出しに「変更 n 件」を出し、閉じていても変えたことが分かるようにする。

@@ -11,8 +11,9 @@ use gpui_kit::*;
 
 use super::app_view::{AppView, OpenFiles};
 use super::app_view::source_icon;
+use super::rail::Panel;
 use crate::icons::Fa;
-use crate::ocr_service::{LineView, PageView, Source};
+use crate::ocr_service::{LineView, PageView};
 use crate::theme::Palette;
 
 /// 画像を枠いっぱいに縦横比を保って置いたときの位置と倍率。
@@ -50,14 +51,15 @@ impl Fit {
 
 impl AppView {
     pub(super) fn render_viewer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let doc_index = self.model.selected_doc;
+        let doc_id = self.model.current_doc().map(|d| d.id);
         let title: SharedString = self.model.current_doc().map(|d| d.name.clone()).unwrap_or_default().into();
         let page = self.model.current_page().cloned();
         let page_total = self.model.current_doc().map_or(0, |d| d.pages.len());
-        let image = doc_index.and_then(|d| {
+        let image = doc_id.and_then(|d| {
             self.images.get(&(d, self.model.selected_page)).or_else(|| self.images.get(&(d, usize::MAX))).cloned()
         });
-        let body = match (doc_index, image) {
+        let tools = self.render_page_tools(cx);
+        let body = match (doc_id, image) {
             (None, _) => empty_state(cx).into_any_element(),
             (Some(_), None) => message("PDF・TIFF などは、読み取ると画像が出ます").into_any_element(),
             (Some(_), Some(image)) => self.page_canvas(image, page.as_ref().map(|p| (p.width, p.height, p.lines.clone())), cx).into_any_element(),
@@ -79,41 +81,11 @@ impl AppView {
                     .text_sm()
                     .child(Icon::from(Fa::Image).text_color(Palette::primary()))
                     .child(div().flex_1().min_w_0().truncate().child(title))
-                    .when_some(page.as_ref(), |row, p| row.child(self.source_chip(p, cx)).children(page_notes(p)))
+                    .when_some(page.as_ref(), |row, p| row.child(source_chip(p)))
                     .when(page_total > 1, |row| row.child(self.page_switcher(page.as_ref().map_or(0, |p| p.index), page_total, cx))),
             )
-            .child(div().flex_1().min_h_0().p_4().overflow_hidden().child(body))
-    }
-
-    /// 「PDF の文字」「OCR」の別。PDF の文字なら、画像として読み直す手段を添える。
-    fn source_chip(&self, page: &PageView, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = self.model.is_running();
-        h_flex()
-            .gap_1()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .px_2()
-                    .py(px(2.))
-                    .rounded_md()
-                    .bg(Palette::primary_weak())
-                    .text_xs()
-                    .text_color(Palette::primary())
-                    .child(Icon::from(source_icon(page.source)).xsmall())
-                    .child(page.source.label()),
-            )
-            .when(page.source == Source::PdfText, |row| {
-                row.child(
-                    Button::new("reread-image")
-                        .ghost()
-                        .small()
-                        .icon(Icon::from(Fa::ArrowsRotate))
-                        .label("画像として読み直す")
-                        .tooltip("PDF の文字の並びがおかしいときに。元に戻せます")
-                        .disabled(running)
-                        .on_click(cx.listener(|this, _, _, cx| this.reread_as_image(cx))),
-                )
-            })
+            // 画像の下に、表示中のページだけを読み直す道具を浮かべる（操作する対象のそばに置く）
+            .child(div().flex_1().min_h_0().relative().child(div().size_full().p_4().pb(px(56.)).overflow_hidden().child(body)).children(tools))
     }
 
     /// ページを動かして、画像と一覧を切り替える。
@@ -203,29 +175,18 @@ impl AppView {
     }
 }
 
-/// 読み取りの前に直したこと（回転・傾き）。何もしていなければ出さない。
-fn page_notes(page: &PageView) -> Vec<AnyElement> {
-    let mut notes = Vec::new();
-    if page.rotation != 0 {
-        notes.push(note(Fa::RotateRight, format!("{}° 回して読みました", page.rotation)));
-    }
-    if let Some(deg) = page.skew {
-        notes.push(note(Fa::RulerHorizontal, format!("傾き {deg:.1}° を補正")));
-    }
-    notes
-}
-
-fn note(icon: Fa, text: String) -> AnyElement {
+/// 文字の出どころ（「PDF の文字」「OCR」）。情報だけを見出しに置き、操作は画像の下の道具にまとめる。
+fn source_chip(page: &PageView) -> impl IntoElement {
     h_flex()
         .gap_1()
         .px_2()
+        .py(px(2.))
         .rounded_md()
         .bg(Palette::primary_weak())
         .text_xs()
         .text_color(Palette::primary())
-        .child(Icon::from(icon).xsmall())
-        .child(text)
-        .into_any_element()
+        .child(Icon::from(source_icon(page.source)).xsmall())
+        .child(page.source.label())
 }
 
 fn fill_quad(bounds: Bounds<Pixels>, color: Hsla) -> PaintQuad {
@@ -263,6 +224,19 @@ fn empty_state(cx: &mut Context<AppView>) -> impl IntoElement {
                 .child(h_flex().gap_1().child(Icon::from(Fa::FolderOpen)).child("クリックして選ぶ")),
         )
         .child(div().text_xs().text_color(Palette::text_faint()).child("画像（PNG・JPEG・TIFF など）と PDF を読めます"))
+        // 初めての人がすぐ試せるように、サンプルへの入口をここにも置く
+        .child(
+            Button::new("try-samples")
+                .small()
+                .ghost()
+                .icon(Fa::FlaskVial)
+                .label("まずはサンプルで試す")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.panel = Some(Panel::Samples);
+                    cx.notify();
+                })),
+        )
 }
 
 #[cfg(test)]

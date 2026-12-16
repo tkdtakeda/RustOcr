@@ -10,10 +10,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::app_view::{AppView, CancelEdit, EDIT_CONTEXT, EditLine, Flash, LIST_CONTEXT, SelectNextLine, SelectPrevLine, TextMode, ToggleReviewed};
-use super::toast::{ToastAction, ToastKind};
+use super::help_panel::kbd;
+use super::toast::ToastKind;
 use crate::export;
 use crate::icons::Fa;
+use crate::model::LineSnapshot;
 use crate::ocr_service::LineView;
+use crate::undo::Change;
 use crate::theme::Palette;
 
 impl AppView {
@@ -49,15 +52,35 @@ impl AppView {
 
     /// 次の「要確認」の行へ（ページをまたぐ）。
     pub(super) fn goto_next_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.goto_next_review_from_toast(cx) {
+            self.lines_focus.focus(window, cx);
+        }
+    }
+
+    /// 次の要確認を選ぶ（ファイルもまたぐ）。見つかれば true。
+    pub(super) fn goto_next_review_from_toast(&mut self, cx: &mut Context<Self>) -> bool {
         self.commit_edit(cx);
+        let threshold = self.model.settings.review_threshold;
+        // いまのファイルに無ければ、要確認のある次のファイルへ移る
+        if self.model.next_review().is_none()
+            && let Some(start) = self.model.selected_doc
+        {
+            let n = self.model.docs.len();
+            if let Some(next) = (1..n).map(|k| (start + k) % n).find(|&i| self.model.docs[i].review_count(threshold) > 0) {
+                self.model.select_doc(next);
+            }
+        }
         match self.model.next_review() {
             Some((page, line)) => {
                 self.model.selected_page = page;
                 self.text_mode = TextMode::Lines;
                 self.select_line(line, cx);
-                self.lines_focus.focus(window, cx);
+                true
             }
-            None => self.show_toast(ToastKind::Info, "要確認の行はありません".into(), cx),
+            None => {
+                self.show_toast(ToastKind::Info, "要確認の行はありません".into(), cx);
+                false
+            }
         }
     }
 
@@ -81,7 +104,9 @@ impl AppView {
         let Some(doc) = self.model.selected_doc else { return };
         let page = self.model.selected_page;
         let text = self.edit_input.read(cx).value().to_string();
-        if self.model.edit_line(doc, page, line, &text).is_some() {
+        if let Some(before) = self.model.edit_line(doc, page, line, &text) {
+            let label = if before.text == text { format!("{} 行目を確認済みにする", line + 1) } else { format!("{} 行目の修正", line + 1) };
+            self.record_line(doc, page, line, before, label);
             self.flash(Flash::Line { doc, page, line }, cx);
         }
         cx.notify();
@@ -108,9 +133,24 @@ impl AppView {
     fn toggle_reviewed(&mut self, line: usize, cx: &mut Context<Self>) {
         let Some(doc) = self.model.selected_doc else { return };
         let page = self.model.selected_page;
-        if self.model.toggle_reviewed(doc, page, line) {
+        let before = self.model.docs.get(doc).and_then(|d| d.pages.get(page)).and_then(|p| p.lines.get(line)).map(LineSnapshot::of);
+        if let Some(before) = before.filter(|_| self.model.toggle_reviewed(doc, page, line)) {
+            let label = if before.reviewed { "確認済みを外す" } else { "確認済みにする" };
+            self.record_line(doc, page, line, before, format!("{} 行目を{label}", line + 1));
             self.flash(Flash::Line { doc, page, line }, cx);
         }
+    }
+
+    /// 1 行の変更を元に戻せるよう積む（変わっていなければ積まない）。
+    fn record_line(&mut self, doc: usize, page: usize, line: usize, before: LineSnapshot, label: String) -> Option<u64> {
+        let d = self.model.docs.get(doc)?;
+        let p = d.pages.get(page)?;
+        let after = LineSnapshot::of(p.lines.get(line)?);
+        if after == before {
+            return None;
+        }
+        let change = Change::Line { doc: d.id, page: p.index, line, before, after };
+        Some(self.record(label, change))
     }
 
     /// 元の読み取りに戻す（「直した文字に戻す」で取り消せる）。
@@ -119,11 +159,9 @@ impl AppView {
         let page = self.model.selected_page;
         let Some(before) = self.model.revert_line(doc, page, line) else { return };
         self.flash(Flash::Line { doc, page, line }, cx);
-        let action = ToastAction::new("直した文字に戻す", move |this, cx| {
-            this.model.restore_line(doc, page, line, &before);
-            this.flash(Flash::Line { doc, page, line }, cx);
-        });
-        self.show_toast_with(ToastKind::Done, format!("{} 行目を元の読み取りに戻しました", line + 1), Some(action), cx);
+        if let Some(id) = self.record_line(doc, page, line, before, format!("{} 行目を元の読み取りに戻す", line + 1)) {
+            self.show_undo_toast(format!("{} 行目を元の読み取りに戻しました", line + 1), id, cx);
+        }
     }
 
     // ── 描画 ──
@@ -196,16 +234,7 @@ impl AppView {
                             .child(Input::new(&self.search).small().prefix(Icon::from(Fa::MagnifyingGlass).small().text_color(Palette::text_faint()))),
                     )
                     .child(self.render_lines(cx))
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .border_t_1()
-                            .border_color(Palette::border_soft())
-                            .text_xs()
-                            .text_color(Palette::text_faint())
-                            .child("↑↓ 移動　Enter 直す（Enter で次の行へ）　Space 確認済み　F8 次の要確認　Esc やめる"),
-                    ),
+                    .child(key_hints(self.editing.is_some())),
                 TextMode::Full => pane.child(self.render_full_text(doc.as_ref())),
             })
     }
@@ -329,7 +358,7 @@ impl AppView {
                         Button::new(("revert", i))
                             .xsmall()
                             .ghost()
-                            .icon(Fa::RotateLeft)
+                            .icon(Fa::ArrowRotateLeft)
                             .tooltip(format!("元の読み取り「{orig}」に戻す"))
                             .on_click(cx.listener(move |this, _, _, cx| this.revert_line(i, cx))),
                     )
@@ -359,6 +388,25 @@ impl AppView {
                 }
             })
     }
+}
+
+/// いま使えるキーだけを出す（覚えることを減らす）。直している間は、確定・やめるのキーに切り替える。
+fn key_hints(editing: bool) -> impl IntoElement {
+    let keys: &[(&str, &str)] = if editing {
+        &[("Enter", "確定して次へ"), ("Shift+Enter", "前へ"), ("Esc", "やめる")]
+    } else {
+        &[("↑↓", "移動"), ("Enter", "直す"), ("Space", "確認済み"), ("F8", "次の要確認")]
+    };
+    h_flex()
+        .px_3()
+        .py_1()
+        .gap_3()
+        .flex_wrap()
+        .border_t_1()
+        .border_color(Palette::border_soft())
+        .text_xs()
+        .text_color(Palette::text_muted())
+        .children(keys.iter().map(|(k, what)| h_flex().gap_1().child(kbd(k)).child(*what)))
 }
 
 fn mode_button(id: &'static str, label: &'static str, on: bool, cx: &mut Context<AppView>, mode: TextMode) -> impl IntoElement {

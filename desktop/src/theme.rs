@@ -81,28 +81,36 @@ impl Palette {
 
 /// 画面の部品集（gpui-component）の色・文字を、上の配色に合わせる。
 pub fn apply(cx: &mut App) {
-    let theme = Theme::global_mut(cx);
-    theme.primary = Palette::primary();
-    theme.primary_hover = Palette::primary_hover();
-    theme.primary_active = Palette::primary_strong();
-    theme.primary_foreground = Palette::raised();
-    theme.ring = rgb(0x3f78a8).into();
-    theme.background = Palette::raised();
-    theme.foreground = Palette::text();
-    theme.border = Palette::border();
-    theme.input = Palette::border();
-    theme.muted = Palette::surface();
-    theme.muted_foreground = Palette::text_muted();
-    theme.accent = Palette::primary_weak();
-    theme.list_active = Palette::primary_weak();
-    theme.list_active_border = Palette::primary();
-    theme.warning = Palette::warn();
-    theme.success = Palette::ok();
-    theme.danger = Palette::danger();
-    theme.radius = px(6.);
-    theme.font_size = px(15.);
-    // Windows は日本語の字形をそろえるため、游ゴシック UI を使う（無ければ Windows が代わりを選ぶ）
-    if cfg!(windows) {
-        theme.font_family = "Yu Gothic UI".into();
-    }
+    // Theme::update で変えると、部品ごとの色（ボタンの主色など）にも同じ値が行き渡る
+    Theme::update(cx, |theme| {
+        theme.primary = Palette::primary();
+        theme.primary_hover = Palette::primary_hover();
+        theme.primary_active = Palette::primary_strong();
+        theme.primary_foreground = Palette::raised();
+        theme.button_primary = Palette::primary();
+        theme.button_primary_hover = Palette::primary_hover();
+        theme.button_primary_active = Palette::primary_strong();
+        theme.button_primary_foreground = Palette::raised();
+        theme.ring = rgb(0x3f78a8).into();
+        theme.background = Palette::raised();
+        theme.foreground = Palette::text();
+        theme.border = Palette::border();
+        theme.input = Palette::border();
+        theme.muted = Palette::surface();
+        theme.muted_foreground = Palette::text_muted();
+        theme.accent = Palette::primary_weak();
+        theme.list_active = Palette::primary_weak();
+        theme.list_active_border = Palette::primary();
+        theme.warning = Palette::warn();
+        theme.success = Palette::ok();
+        theme.danger = Palette::danger();
+        theme.button_danger = Palette::danger();
+        theme.button_danger_foreground = Palette::raised();
+        theme.radius = px(6.);
+        theme.font_size = px(15.);
+        // Windows は日本語の字形をそろえるため、游ゴシック UI を使う（無ければ Windows が代わりを選ぶ）
+        if cfg!(windows) {
+            theme.font_family = "Yu Gothic UI".into();
+        }
+    });
 }

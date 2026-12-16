@@ -1,7 +1,7 @@
 //! 画面全体（上部バー・左の帯・ファイル一覧・画像・文字）。ファイルの受け付けと読み取り・読み直しの進み具合の反映もここ。
 //!
-//! 描画は役割ごとに分け（rail / settings_panel / file_list / viewer / text_pane / export_menu / toast）、
-//! 状態は model.rs、設定は settings.rs に置く。
+//! 描画・操作は役割ごとに分け（intake / rail / 各パネル / file_list / viewer / page_tools / text_pane /
+//! export_menu / undo_view / toast）、状態は model.rs、設定は settings.rs、元に戻すは undo.rs に置く。
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -17,9 +17,11 @@ use gpui_kit::*;
 use super::rail::Panel;
 use super::toast::{Toast, ToastAction, ToastKind};
 use crate::icons::Fa;
-use crate::model::Workspace;
+use crate::history;
+use crate::model::{DocId, Workspace};
 use crate::ocr_service::{EngineInfo, OcrService, Source};
 use crate::settings::{self, Settings};
+use crate::undo::Change;
 use crate::theme::Palette;
 
 actions!(
@@ -40,6 +42,14 @@ actions!(
         EditLine,
         ToggleReviewed,
         CancelEdit,
+        Undo,
+        Redo,
+        RemoveDoc,
+        SelectPrevDoc,
+        SelectNextDoc,
+        TurnLeft,
+        TurnRight,
+        ToggleHelp,
     ]
 );
 
@@ -48,6 +58,8 @@ const CONTEXT: &str = "OcrApp";
 pub(super) const LIST_CONTEXT: &str = "LineList";
 /// 行を直しているとき（Esc でやめる）。
 pub(super) const EDIT_CONTEXT: &str = "LineEdit";
+/// ファイル一覧にフォーカスがあるとき（↑↓・Delete）。
+pub(super) const FILES_CONTEXT: &str = "FileList";
 
 /// キー操作の割り当て。
 pub fn bind_keys(cx: &mut App) {
@@ -61,6 +73,16 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pageup", PrevPage, Some(CONTEXT)),
         KeyBinding::new("pagedown", NextPage, Some(CONTEXT)),
         KeyBinding::new("f8", NextReview, Some(CONTEXT)),
+        KeyBinding::new("f1", ToggleHelp, Some(CONTEXT)),
+        KeyBinding::new("ctrl-z", Undo, Some(CONTEXT)),
+        KeyBinding::new("ctrl-y", Redo, Some(CONTEXT)),
+        KeyBinding::new("ctrl-shift-z", Redo, Some(CONTEXT)),
+        // 入力欄では文字として使うので、押されたときに入力欄かどうかを見て譲る（turn_key）
+        KeyBinding::new("[", TurnLeft, Some(CONTEXT)),
+        KeyBinding::new("]", TurnRight, Some(CONTEXT)),
+        KeyBinding::new("up", SelectPrevDoc, Some(FILES_CONTEXT)),
+        KeyBinding::new("down", SelectNextDoc, Some(FILES_CONTEXT)),
+        KeyBinding::new("delete", RemoveDoc, Some(FILES_CONTEXT)),
         KeyBinding::new("up", SelectPrevLine, Some(LIST_CONTEXT)),
         KeyBinding::new("down", SelectNextLine, Some(LIST_CONTEXT)),
         KeyBinding::new("enter", EditLine, Some(LIST_CONTEXT)),
@@ -73,8 +95,8 @@ const POLL_EVERY: Duration = Duration::from_millis(200);
 /// 反映を知らせる光り方の長さ。
 const FLASH_FOR: Duration = Duration::from_millis(900);
 
-/// 画像の表示用データ（ファイル番号・ページの位置ごと）。`usize::MAX` は読み取る前の元画像。
-pub(super) type ImageCache = HashMap<(usize, usize), Arc<Image>>;
+/// 画像の表示用データ（ファイルの番号・ページの位置ごと）。`usize::MAX` は読み取る前の元画像。
+pub(super) type ImageCache = HashMap<(DocId, usize), Arc<Image>>;
 
 /// 文字の出し方。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +120,7 @@ pub struct AppView {
     pub(super) engine_info: Option<EngineInfo>,
     focus: FocusHandle,
     pub(super) lines_focus: FocusHandle,
+    pub(super) files_focus: FocusHandle,
     pub(super) search: Entity<InputState>,
     pub(super) edit_input: Entity<InputState>,
     /// 直している行（いま選んでいるページの何行目か）
@@ -109,10 +132,14 @@ pub struct AppView {
     pub(super) panel: Option<Panel>,
     /// 設定パネルで開いている塊
     pub(super) open_groups: HashSet<&'static str>,
+    /// 履歴で内訳を開いている記録（始めた時刻で見分ける）
+    pub(super) history_open: HashSet<i64>,
+    /// 取扱説明書で開いている章（空なら全部閉じる）
+    pub(super) help_open: &'static str,
     pub(super) flash: Option<(Flash, u64)>,
     pub(super) toast: Option<Toast>,
     serial: u64,
-    paste_serial: usize,
+    pub(super) paste_serial: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -136,11 +163,12 @@ impl AppView {
         focus.focus(window, cx);
         Self::start_engine(cx);
         let mut this = Self {
-            model: Workspace::with_settings(Settings::load()),
+            model: Workspace::with_settings(Settings::load(), history::load()),
             engine: None,
             engine_info: None,
             focus,
             lines_focus: cx.focus_handle(),
+            files_focus: cx.focus_handle(),
             search,
             edit_input,
             editing: None,
@@ -149,6 +177,8 @@ impl AppView {
             images: ImageCache::new(),
             panel: None,
             open_groups: HashSet::from(["read"]),
+            history_open: HashSet::new(),
+            help_open: "quick",
             flash: None,
             toast: None,
             serial: 0,
@@ -182,112 +212,9 @@ impl AppView {
         .detach();
     }
 
-    // ── ファイルの受け付け ──
-
-    /// 名前と中身を受け付ける。
-    pub(super) fn add_files(&mut self, files: Vec<(String, Vec<u8>)>, cx: &mut Context<Self>) {
-        if files.is_empty() {
-            return;
-        }
-        let first = self.model.docs.len();
-        let n = self.model.add(files);
-        for i in first..self.model.docs.len() {
-            self.cache_raw_image(i);
-        }
-        self.editing = None;
-        self.show_toast(ToastKind::Info, format!("{n} 件を追加しました。「読み取る」で始めます"), cx);
-        cx.notify();
-    }
-
-    fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        let mut files = Vec::new();
-        let mut failed = Vec::new();
-        for p in paths.iter().filter(|p| p.is_file()) {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match std::fs::read(p) {
-                Ok(bytes) => files.push((name, bytes)),
-                Err(e) => failed.push(format!("{name}（{e}）")),
-            }
-        }
-        if !failed.is_empty() {
-            self.show_toast(ToastKind::Error, format!("開けないファイルがあります：{}", failed.join("、")), cx);
-        }
-        self.add_files(files, cx);
-    }
-
-    /// 読み取る前でも、PNG・JPEG ならその場で画像を出す（入れたことがすぐわかるように）。
-    fn cache_raw_image(&mut self, doc: usize) {
-        let Some(bytes) = self.model.docs.get(doc).map(|d| d.bytes.clone()) else { return };
-        let format = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-            ImageFormat::Png
-        } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-            ImageFormat::Jpeg
-        } else {
-            return;
-        };
-        self.images.insert((doc, usize::MAX), Arc::new(Image::from_bytes(format, bytes.to_vec())));
-    }
-
-    fn on_drop_paths(&mut self, paths: &ExternalPaths, _: &mut Window, cx: &mut Context<Self>) {
-        self.add_paths(paths.paths(), cx);
-    }
-
-    pub(super) fn open_files(&mut self, _: &OpenFiles, _: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("読み取るファイルを選ぶ".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picked.await {
-                this.update(cx, |this, cx| this.add_paths(&paths, cx)).ok();
-            }
-        })
-        .detach();
-    }
-
-    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else {
-            self.show_toast(ToastKind::Warn, "貼り付けられるものがありません（画像やファイルをコピーしてから Ctrl+V）".into(), cx);
-            return;
-        };
-        let mut files = Vec::new();
-        let mut paths = Vec::new();
-        for entry in item.entries() {
-            match entry {
-                ClipboardEntry::Image(image) => {
-                    self.paste_serial += 1;
-                    let ext = match image.format {
-                        ImageFormat::Jpeg => "jpg",
-                        ImageFormat::Bmp => "bmp",
-                        ImageFormat::Tiff => "tif",
-                        ImageFormat::Webp => "webp",
-                        ImageFormat::Gif => "gif",
-                        _ => "png",
-                    };
-                    files.push((format!("貼り付けた画像 {}.{ext}", self.paste_serial), image.bytes.clone()));
-                }
-                ClipboardEntry::ExternalPaths(p) => paths.extend(p.paths().iter().cloned()),
-                ClipboardEntry::String(s) => {
-                    let p = PathBuf::from(s.text().trim().trim_matches('"'));
-                    if p.is_file() {
-                        paths.push(p);
-                    }
-                }
-            }
-        }
-        if files.is_empty() && paths.is_empty() {
-            self.show_toast(ToastKind::Warn, "貼り付けられるのは画像かファイルです".into(), cx);
-            return;
-        }
-        self.add_paths(&paths, cx);
-        self.add_files(files, cx);
-    }
-
     // ── 読み取り ──
 
-    fn start_reading(&mut self, _: &StartReading, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_reading(&mut self, _: &StartReading, _: &mut Window, cx: &mut Context<Self>) {
         let Some(engine) = self.engine.clone() else {
             self.show_toast(ToastKind::Warn, "読み取りの準備中です。数秒お待ちください".into(), cx);
             return;
@@ -303,35 +230,15 @@ impl AppView {
         let indexes: Vec<usize> = pending.iter().map(|(i, _, _)| *i).collect();
         let files = pending.into_iter().map(|(_, name, bytes)| (name, bytes.to_vec())).collect();
         let job = engine.submit(files, self.model.settings.job_options());
-        self.model.mark_submitted(job, &indexes);
+        let engine_name = self.engine_info.as_ref().map(|i| i.name.clone()).unwrap_or_default();
+        self.model.mark_submitted(job, &indexes, (history::now_ms(), engine_name));
         self.editing = None;
         cx.notify();
         self.watch(engine, job, cx);
     }
 
-    /// 選んでいるページを、PDF の文字を使わずに画像として読み直す。
-    pub(super) fn reread_as_image(&mut self, cx: &mut Context<Self>) {
-        let (Some(engine), Some(doc), Some(page)) = (self.engine.clone(), self.model.selected_doc, self.model.current_page().cloned()) else {
-            return;
-        };
-        if self.model.is_running() {
-            self.show_toast(ToastKind::Warn, "いまの読み取りが終わってから実行してください".into(), cx);
-            return;
-        }
-        let mut options = self.model.settings.job_options();
-        options.load.pdf_use_text_layer = false;
-        options.target = Some(rust_ocr::jobs::PageTarget { page: page.index, rotation: page.rotation, deskew: true });
-        let d = &self.model.docs[doc];
-        let job = engine.submit(vec![(d.name.clone(), d.bytes.to_vec())], options);
-        if self.model.mark_reread(job, doc, self.model.selected_page, "画像として読み直しました（OCR）".into()) {
-            self.editing = None;
-            cx.notify();
-            self.watch(engine, job, cx);
-        }
-    }
-
     /// 読み取りの進み具合を一定間隔で写し取る。
-    fn watch(&mut self, engine: OcrService, job: u64, cx: &mut Context<Self>) {
+    pub(super) fn watch(&mut self, engine: OcrService, job: u64, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL_EVERY).await;
@@ -348,47 +255,66 @@ impl AppView {
     }
 
     fn on_progress(&mut self, view: &crate::ocr_service::JobView, cx: &mut Context<Self>) -> bool {
-        let applied = self.model.apply(view);
+        let applied = self.model.apply(view, history::now_ms());
         for key in &applied.changed {
             self.images.remove(key);
         }
         self.refresh_images();
         match applied.reread {
             Some(Ok(done)) => {
-                let action = ToastAction::new("元に戻す", move |this, cx| {
-                    if let Some(pos) = this.model.replace_page(done.doc, done.previous.clone()) {
-                        this.images.remove(&(done.doc, pos));
-                        this.refresh_images();
-                        this.show_toast(ToastKind::Info, "読み直す前の結果に戻しました".into(), cx);
-                    }
-                });
-                self.show_toast_with(ToastKind::Done, done.label, Some(action), cx);
+                let label = done.label.replace("読み直しました", "読み直す");
+                let change = Change::Page { doc: done.doc, before: Box::new(done.previous), after: Box::new(done.current) };
+                let id = self.record(label, change);
+                self.show_undo_toast(done.label, id, cx);
             }
             Some(Err(reason)) => self.show_toast(ToastKind::Error, reason, cx),
             None if applied.finished => {
                 let summary = self.model.summary();
-                self.show_toast(ToastKind::Done, format!("読み取りが終わりました：{summary}"), cx);
+                // 次にすること（要確認を見る）を知らせに添えて、迷わず進めるようにする
+                let action = (self.model.total_review_count() > 0)
+                    .then(|| ToastAction::new("要確認へ（F8）", |this, cx| {
+                        this.goto_next_review_from_toast(cx);
+                    }));
+                self.show_toast_with(ToastKind::Done, format!("読み取りが終わりました：{summary}"), action, cx);
             }
             None => {}
+        }
+        if let Some(record) = applied.record {
+            history::push(&mut self.model.log, record);
+            self.save_log(cx);
         }
         cx.notify();
         applied.finished
     }
 
+    /// Esc：読み取り中なら中止、そうでなければ開いているパネルを閉じる。
     fn cancel_reading(&mut self, _: &CancelReading, _: &mut Window, cx: &mut Context<Self>) {
         if let (Some(engine), Some((job, _))) = (&self.engine, self.model.job) {
             engine.cancel(job);
             self.show_toast(ToastKind::Info, "中止しています…（区切りのよいところで止まります）".into(), cx);
+        } else if self.panel.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// [ ] で回す。入力欄で打ったときは文字として譲る。
+    fn turn_key(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some() || self.search.read(cx).focus_handle(cx).is_focused(window) {
+            cx.propagate();
+            return;
+        }
+        if self.model.current_page().is_some() {
+            self.reread(super::page_tools::Reread::Turn(delta), cx);
         }
     }
 
     /// 読み終えたページの確認用画像を用意する。
     pub(super) fn refresh_images(&mut self) {
-        for (di, doc) in self.model.docs.iter().enumerate() {
+        for doc in &self.model.docs {
             for (pi, page) in doc.pages.iter().enumerate() {
-                if !page.preview.is_empty() && !self.images.contains_key(&(di, pi)) {
+                if !page.preview.is_empty() && !self.images.contains_key(&(doc.id, pi)) {
                     let image = Image::from_bytes(ImageFormat::Jpeg, page.preview.to_vec());
-                    self.images.insert((di, pi), Arc::new(image));
+                    self.images.insert((doc.id, pi), Arc::new(image));
                 }
             }
         }
@@ -397,8 +323,15 @@ impl AppView {
     // ── 設定 ──
 
     /// 設定を変えて保存し、変えた欄を光らせる。表記の補正なら、直していない行に当て直す。
+    /// Ctrl+Z で戻せる。
     pub(super) fn change_setting(&mut self, key: settings::Key, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        let before = self.model.settings.clone();
         change(&mut self.model.settings);
+        if self.model.settings == before {
+            return;
+        }
+        let after = Box::new(self.model.settings.clone());
+        self.record("設定の変更", Change::Settings { before: Box::new(before), after });
         if matches!(key, settings::Key::Filter(_)) {
             self.model.reapply_filters();
         }
@@ -413,10 +346,14 @@ impl AppView {
         cx.notify();
     }
 
-    pub(super) fn replace_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
-        self.model.settings = settings;
+    /// 設定をまとめて置き換える（初期値に戻す）。Ctrl+Z・知らせで戻せる。
+    pub(super) fn replace_settings(&mut self, settings: Settings, text: String, cx: &mut Context<Self>) {
+        let before = Box::new(std::mem::replace(&mut self.model.settings, settings));
+        let after = Box::new(self.model.settings.clone());
         self.model.reapply_filters();
         self.save_settings(cx);
+        let id = self.record("設定を初期値に戻す", Change::Settings { before, after });
+        self.show_undo_toast(text, id, cx);
     }
 
     // ── 知らせ・光らせる ──
@@ -482,12 +419,18 @@ impl AppView {
         let status: SharedString = match (&self.engine_info, progress.text.is_empty()) {
             (None, _) => "読み取りの準備中…".into(),
             (Some(info), true) if !info.ready => "読み取りを使えません（理由は右下の知らせ）".into(),
-            (Some(info), true) => format!("準備完了（{}）", info.name).into(),
+            (Some(_), true) if self.model.docs.is_empty() => "準備完了。ファイルを入れてください".into(),
+            (Some(_), true) => "準備完了".into(),
             // 終わった後は、直したり確かめたりした結果をその都度数え直す。
             (_, false) if !running => self.model.summary().into(),
             (_, false) => progress.text.clone().into(),
         };
         let pending = self.model.pending().len();
+        let engine_name: SharedString = self.engine_info.as_ref().map(|i| format!("読み取りエンジン：{}", i.name)).unwrap_or_default().into();
+        let can_undo = self.model.undo.can_undo();
+        let can_redo = self.model.undo.can_redo();
+        let undo_hint = self.undo_hint(false);
+        let redo_hint = self.undo_hint(true);
         h_flex()
             .h(px(52.))
             .px_4()
@@ -511,7 +454,9 @@ impl AppView {
                     .text_sm()
                     .text_color(Palette::text_muted())
                     .when(running, |row| row.child(Icon::from(Fa::HourglassHalf).small().text_color(Palette::primary())))
-                    .child(div().truncate().child(status))
+                    .child(div().id("status").truncate().child(status).when(!engine_name.is_empty(), |d| {
+                        d.tooltip(move |window, cx| Tooltip::new(engine_name.clone()).build(window, cx))
+                    }))
                     .when(running, |row| {
                         row.child(
                             div().w(px(160.)).h(px(6.)).flex_none().rounded_full().bg(Palette::primary_soft()).child(
@@ -519,6 +464,26 @@ impl AppView {
                             ),
                         )
                     }),
+            )
+            // 元に戻す・やり直す：何が戻るかを説明に出す（覚えていなくても選べるように）
+            .child(
+                h_flex()
+                    .child(
+                        Button::new("undo")
+                            .ghost()
+                            .icon(Fa::ArrowRotateLeft)
+                            .tooltip(undo_hint)
+                            .disabled(!can_undo)
+                            .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
+                    )
+                    .child(
+                        Button::new("redo")
+                            .ghost()
+                            .icon(Fa::ArrowRotateRight)
+                            .tooltip(redo_hint)
+                            .disabled(!can_redo)
+                            .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
+                    ),
             )
             .child(
                 Button::new("add")
@@ -555,6 +520,10 @@ impl AppView {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 押したボタンが消えたり使えなくなったりしてフォーカスが外れても、キー操作が効き続けるようにする
+        if window.focused(cx).is_none() {
+            self.focus.focus(window, cx);
+        }
         v_flex()
             .id("app")
             .key_context(CONTEXT)
@@ -569,6 +538,11 @@ impl Render for AppView {
             .on_action(cx.listener(|this, _: &PrevPage, _, cx| this.step_page(-1, cx)))
             .on_action(cx.listener(|this, _: &NextPage, _, cx| this.step_page(1, cx)))
             .on_action(cx.listener(|this, _: &NextReview, window, cx| this.goto_next_review(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleHelp, _, cx| this.toggle_panel(Panel::Help, cx)))
+            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(cx)))
+            .on_action(cx.listener(|this, _: &Redo, _, cx| this.redo(cx)))
+            .on_action(cx.listener(|this, _: &TurnLeft, window, cx| this.turn_key(-90, window, cx)))
+            .on_action(cx.listener(|this, _: &TurnRight, window, cx| this.turn_key(90, window, cx)))
             .on_drop(cx.listener(Self::on_drop_paths))
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(Palette::primary_weak()))
             .size_full()
@@ -600,3 +574,5 @@ pub(super) fn source_icon(source: Source) -> Fa {
         Source::PdfText => Fa::FileLines,
     }
 }
+
+use gpui_kit::component::tooltip::Tooltip;

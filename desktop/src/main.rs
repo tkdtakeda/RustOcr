@@ -9,12 +9,16 @@
 mod assets;
 mod export;
 mod filters;
+mod help;
+mod history;
 mod icons;
 mod model;
 mod ocr_service;
+mod samples;
 mod settings;
 mod theme;
 mod ui;
+mod undo;
 
 use gpui_kit::*;
 

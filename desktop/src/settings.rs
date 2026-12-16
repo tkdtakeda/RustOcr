@@ -192,7 +192,7 @@ impl Settings {
 
     /// 前回の設定を読む。無い・壊れているときは初期値（壊れた設定で起動できなくならないように）。
     pub fn load() -> Self {
-        config_path()
+        config_file(SETTINGS_FILE)
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
@@ -200,13 +200,28 @@ impl Settings {
 
     /// 保存する。失敗しても画面の操作は続けられるよう、理由を返すだけにする。
     pub fn save(&self) -> Result<(), String> {
-        let path = config_path().ok_or("設定の保存先が見つかりません")?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&path, text).map_err(|e| e.to_string())
+        save_json(SETTINGS_FILE, self)
     }
+}
+
+const SETTINGS_FILE: &str = "desktop-settings.json";
+
+/// 速さと精度の呼び名（設定・履歴で同じ言葉を使う）。
+pub const QUALITY_LABELS: [(QualityPreset, &str); 3] =
+    [(QualityPreset::Fast, "速さ優先"), (QualityPreset::Balanced, "標準"), (QualityPreset::Precise, "精度優先")];
+
+pub fn quality_label(q: QualityPreset) -> &'static str {
+    QUALITY_LABELS.iter().find(|(k, _)| *k == q).map_or("", |(_, l)| l)
+}
+
+/// 設定フォルダの JSON を書く（無ければフォルダを作る）。失敗しても操作は続けられるよう、理由を返すだけにする。
+pub fn save_json(name: &str, value: &impl Serialize) -> Result<(), String> {
+    let path = config_file(name).ok_or("設定の保存先が見つかりません")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| e.to_string())
 }
 
 /// 保存の画面で最初に開くフォルダ（前回のフォルダ、無ければ「ドキュメント」）。
@@ -219,8 +234,8 @@ pub fn save_dir(settings: &Settings) -> PathBuf {
     if docs.is_dir() { docs } else { home }
 }
 
-/// 設定ファイルの場所。Windows は %APPDATA%\RustOcr、ほかは $XDG_CONFIG_HOME（無ければ ~/.config）/rustocr。
-fn config_path() -> Option<PathBuf> {
+/// 設定フォルダの中のファイル。Windows は %APPDATA%\RustOcr、ほかは $XDG_CONFIG_HOME（無ければ ~/.config）/rustocr。
+pub fn config_file(name: &str) -> Option<PathBuf> {
     let dir = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?).join("RustOcr")
     } else if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
@@ -228,7 +243,7 @@ fn config_path() -> Option<PathBuf> {
     } else {
         PathBuf::from(std::env::var_os("HOME")?).join(".config").join("rustocr")
     };
-    Some(dir.join("desktop-settings.json"))
+    Some(dir.join(name))
 }
 
 #[cfg(test)]

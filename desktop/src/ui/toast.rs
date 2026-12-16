@@ -26,11 +26,17 @@ pub type ToastRun = Rc<dyn Fn(&mut AppView, &mut Context<AppView>)>;
 pub struct ToastAction {
     pub label: SharedString,
     pub run: ToastRun,
+    /// 「元に戻す」か（後から別の操作をしたら外す）。
+    pub undo: bool,
 }
 
 impl ToastAction {
     pub fn new(label: impl Into<SharedString>, run: impl Fn(&mut AppView, &mut Context<AppView>) + 'static) -> Self {
-        Self { label: label.into(), run: Rc::new(run) }
+        Self { label: label.into(), run: Rc::new(run), undo: false }
+    }
+
+    pub fn undo(label: impl Into<SharedString>, run: impl Fn(&mut AppView, &mut Context<AppView>) + 'static) -> Self {
+        Self { undo: true, ..Self::new(label, run) }
     }
 }
 

@@ -3,8 +3,13 @@
 use std::sync::Arc;
 
 use crate::filters;
+use crate::history::Record;
 use crate::ocr_service::{FileState, JobView, LineView, PageView};
 use crate::settings::Settings;
+use crate::undo::UndoStack;
+
+/// ファイルの番号。一覧から外したり戻したりしても変わらない（元に戻す・画像の控えに使う）。
+pub type DocId = u64;
 
 /// 1 ファイルの状態。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +39,10 @@ impl DocState {
 /// 受け付けた 1 ファイル。
 #[derive(Debug, Clone)]
 pub struct Doc {
+    pub id: DocId,
     pub name: String,
+    /// サンプルなら、その種類（「サンプルだけを消す」に使う）。
+    pub sample: Option<&'static str>,
     pub size: usize,
     /// 中身（ページを読み直すときにも使うので、読み終えても持っておく）。
     pub bytes: Arc<Vec<u8>>,
@@ -48,9 +56,11 @@ pub struct Doc {
 }
 
 impl Doc {
-    pub fn new(name: String, bytes: Vec<u8>) -> Self {
+    pub fn new(id: DocId, name: String, bytes: Vec<u8>) -> Self {
         Self {
+            id,
             name,
+            sample: None,
             size: bytes.len(),
             bytes: Arc::new(bytes),
             state: DocState::Added,
@@ -86,7 +96,7 @@ pub struct Progress {
 #[derive(Debug, Clone)]
 pub struct Reread {
     pub job: u64,
-    pub doc: usize,
+    pub doc: DocId,
     /// ページ番号（0 始まり）。
     pub page: usize,
     pub previous: PageView,
@@ -103,7 +113,7 @@ pub struct LineSnapshot {
 }
 
 impl LineSnapshot {
-    fn of(l: &LineView) -> Self {
+    pub fn of(l: &LineView) -> Self {
         Self { text: l.text.clone(), edited: l.edited, reviewed: l.reviewed }
     }
 }
@@ -112,18 +122,21 @@ impl LineSnapshot {
 #[derive(Debug, Clone)]
 pub struct RereadDone {
     pub label: String,
-    pub doc: usize,
+    pub doc: DocId,
     pub previous: PageView,
+    pub current: PageView,
 }
 
 /// 写しを反映した結果。
 #[derive(Debug, Default)]
 pub struct Applied {
     pub finished: bool,
-    /// 中身が入った・入れ替わったページ（ファイル番号・ページの位置）。画像を作り直す。
-    pub changed: Vec<(usize, usize)>,
+    /// 中身が入った・入れ替わったページ（ファイル・ページの位置）。画像を作り直す。
+    pub changed: Vec<(DocId, usize)>,
     /// 読み直しが終わったとき：成功なら知らせの文と前の結果（元に戻す用）、失敗なら理由。
     pub reread: Option<Result<RereadDone, String>>,
+    /// まとめて読み取ったジョブが終わったときの記録（履歴に残す）。
+    pub record: Option<Record>,
 }
 
 #[derive(Debug, Default)]
@@ -138,24 +151,87 @@ pub struct Workspace {
     pub reread: Option<Reread>,
     pub progress: Progress,
     pub settings: Settings,
+    /// 次に付けるファイルの番号。
+    next_id: DocId,
+    /// 読み取りを始めた時刻（ミリ秒）と、使ったエンジンの名前（履歴用）。
+    job_started: Option<(i64, String)>,
+    /// 元に戻す・やり直す。
+    pub undo: UndoStack,
+    /// 読み取りの履歴（新しい順）。
+    pub log: Vec<Record>,
 }
 
 impl Workspace {
-    pub fn with_settings(settings: Settings) -> Self {
-        Self { settings, ..Self::default() }
+    pub fn with_settings(settings: Settings, log: Vec<Record>) -> Self {
+        Self { settings, log, ..Self::default() }
     }
 
     // ── ファイルと選択 ──
 
     /// ファイルを足す。最初に足したものを選ぶ。戻り値は足した数。
+    #[cfg(test)]
     pub fn add(&mut self, files: Vec<(String, Vec<u8>)>) -> usize {
+        self.add_tagged(files.into_iter().map(|(name, bytes)| (name, bytes, None)).collect())
+    }
+
+    /// サンプルの印を付けて足せる版。
+    pub fn add_tagged(&mut self, files: Vec<(String, Vec<u8>, Option<&'static str>)>) -> usize {
         let first_new = self.docs.len();
         let n = files.len();
-        self.docs.extend(files.into_iter().map(|(name, bytes)| Doc::new(name, bytes)));
+        for (name, bytes, sample) in files {
+            self.next_id += 1;
+            let mut doc = Doc::new(self.next_id, name, bytes);
+            doc.sample = sample;
+            self.docs.push(doc);
+        }
         if n > 0 {
             self.select_doc(first_new);
         }
         n
+    }
+
+    pub fn index_of(&self, id: DocId) -> Option<usize> {
+        self.docs.iter().position(|d| d.id == id)
+    }
+
+    /// ファイルを一覧から外す。戻り値は外したもの（元の位置つき・位置の順）。元に戻すときに使う。
+    pub fn remove_docs(&mut self, ids: &[DocId]) -> Vec<(usize, Doc)> {
+        let keep = self.selected_doc.and_then(|i| self.docs.get(i)).map(|d| d.id);
+        let mut removed = Vec::new();
+        for pos in (0..self.docs.len()).rev() {
+            if ids.contains(&self.docs[pos].id) {
+                removed.push((pos, self.docs.remove(pos)));
+            }
+        }
+        removed.reverse();
+        // 選んでいたものが残っていればそのまま、外したなら近くのものを選ぶ
+        match keep.and_then(|id| self.index_of(id)) {
+            Some(i) => self.selected_doc = Some(i),
+            None if self.docs.is_empty() => {
+                self.selected_doc = None;
+                self.selected_page = 0;
+                self.selected_line = None;
+            }
+            None => self.select_doc(removed.first().map_or(0, |(p, _)| *p).min(self.docs.len() - 1)),
+        }
+        removed
+    }
+
+    /// 外したファイルを元の位置へ戻し、最初のものを選ぶ。
+    pub fn restore_docs(&mut self, removed: Vec<(usize, Doc)>) {
+        let first = removed.first().map(|(_, d)| d.id);
+        for (pos, doc) in removed {
+            let pos = pos.min(self.docs.len());
+            self.docs.insert(pos, doc);
+        }
+        if let Some(i) = first.and_then(|id| self.index_of(id)) {
+            self.select_doc(i);
+        }
+    }
+
+    /// サンプルとして入れたファイル。
+    pub fn sample_ids(&self) -> Vec<DocId> {
+        self.docs.iter().filter(|d| d.sample.is_some()).map(|d| d.id).collect()
     }
 
     pub fn select_doc(&mut self, index: usize) {
@@ -207,8 +283,9 @@ impl Workspace {
         self.job.is_some()
     }
 
-    /// ジョブを受け付けたことを記録する。
-    pub fn mark_submitted(&mut self, job_id: u64, doc_indexes: &[usize]) {
+    /// ジョブを受け付けたことを記録する。`started` は履歴用の始めた時刻（ミリ秒）とエンジンの名前。
+    pub fn mark_submitted(&mut self, job_id: u64, doc_indexes: &[usize], started: (i64, String)) {
+        self.job_started = Some(started);
         for (k, &i) in doc_indexes.iter().enumerate() {
             if let Some(d) = self.docs.get_mut(i) {
                 d.state = DocState::Queued;
@@ -225,6 +302,7 @@ impl Workspace {
     /// 1 ページの読み直しを受け付けたことを記録する。
     pub fn mark_reread(&mut self, job_id: u64, doc: usize, page_pos: usize, label: String) -> bool {
         let Some(previous) = self.docs.get(doc).and_then(|d| d.pages.get(page_pos)).cloned() else { return false };
+        let doc = self.docs[doc].id;
         self.job = Some((job_id, 0));
         self.reread = Some(Reread { job: job_id, doc, page: previous.index, previous, label });
         self.progress = Progress { text: format!("{} ページ目を読み直しています", page_pos + 1), ratio: 0.0 };
@@ -232,7 +310,8 @@ impl Workspace {
     }
 
     /// ジョブの写しを反映する。読み終えたページは一度だけ取り込む（直した文字を上書きしないため）。
-    pub fn apply(&mut self, view: &JobView) -> Applied {
+    /// `now_ms` は終わったときの記録に使う時刻。
+    pub fn apply(&mut self, view: &JobView, now_ms: i64) -> Applied {
         let Some((job_id, _)) = self.job else { return Applied { finished: true, ..Applied::default() } };
         self.job = Some((job_id, view.revision));
         let mut out = Applied::default();
@@ -257,6 +336,11 @@ impl Workspace {
             self.progress.ratio = step_part.clamp(0.0, 1.0);
         }
         if view.finished {
+            if self.reread.is_none()
+                && let Some((started, engine)) = self.job_started.take()
+            {
+                out.record = Some(Record::build(self, job_id, started, now_ms, &engine));
+            }
             self.job = None;
             self.reread = None;
             self.progress = Progress { text: self.summary(), ratio: 1.0 };
@@ -267,7 +351,7 @@ impl Workspace {
 
     fn apply_files(&mut self, job_id: u64, view: &JobView, out: &mut Applied) {
         let settings = self.settings.clone();
-        for (di, d) in self.docs.iter_mut().enumerate() {
+        for d in self.docs.iter_mut() {
             let Some((id, k)) = d.job else { continue };
             let Some(f) = view.files.get(k).filter(|_| id == job_id) else { continue };
             d.state = match f.state {
@@ -286,7 +370,7 @@ impl Workspace {
                 d.pages.push(with_filters(p.clone(), &settings));
                 d.pages.sort_by_key(|q| q.index);
                 let pos = d.pages.iter().position(|q| q.index == p.index).unwrap_or(0);
-                out.changed.push((di, pos));
+                out.changed.push((d.id, pos));
             }
         }
     }
@@ -300,10 +384,10 @@ impl Workspace {
         match (f.state, f.pages.iter().find(|p| p.index == r.page)) {
             (FileState::Done, Some(page)) => {
                 let page = with_filters(page.clone(), &self.settings);
-                if let Some(pos) = self.replace_page(r.doc, page) {
+                if let Some(pos) = self.replace_page(r.doc, page.clone()) {
                     out.changed.push((r.doc, pos));
                 }
-                out.reread = Some(Ok(RereadDone { label: r.label, doc: r.doc, previous: r.previous }));
+                out.reread = Some(Ok(RereadDone { label: r.label, doc: r.doc, previous: r.previous, current: page }));
             }
             (FileState::Cancelled, _) => out.reread = Some(Err("読み直しを中止しました（前の結果のままです）".into())),
             _ => out.reread = Some(Err(f.error.clone().unwrap_or_else(|| "読み直せませんでした".into()))),
@@ -311,11 +395,12 @@ impl Workspace {
     }
 
     /// 同じページ番号のページを入れ替える（読み直し・元に戻す）。入れ替えた位置を返す。
-    pub fn replace_page(&mut self, doc: usize, page: PageView) -> Option<usize> {
-        let d = self.docs.get_mut(doc)?;
+    pub fn replace_page(&mut self, doc: DocId, page: PageView) -> Option<usize> {
+        let di = self.index_of(doc)?;
+        let d = &mut self.docs[di];
         let pos = d.pages.iter().position(|p| p.index == page.index)?;
         d.pages[pos] = page;
-        if self.selected_doc == Some(doc) && self.selected_page == pos {
+        if self.selected_doc == Some(di) && self.selected_page == pos {
             self.selected_line = None;
         }
         Some(pos)
@@ -487,12 +572,14 @@ pub(crate) mod tests {
     fn apply_moves_results_into_docs() {
         let mut w = Workspace::default();
         w.add(vec![("a.png".into(), vec![1]), ("b.png".into(), vec![2])]);
-        w.mark_submitted(7, &[0, 1]);
+        w.mark_submitted(7, &[0, 1], (0, "e".into()));
         assert!(w.pending().is_empty());
         let failed = FileView { state: FileState::Failed, error: Some("壊れています".into()), page_total: None, pages: vec![] };
-        let out = w.apply(&job_view(true, vec![done(vec![page(&[0.95, 0.5])]), failed]));
+        let out = w.apply(&job_view(true, vec![done(vec![page(&[0.95, 0.5])]), failed]), 1000);
         assert!(out.finished);
-        assert_eq!(out.changed, vec![(0, 0)]);
+        assert_eq!(out.changed, vec![(w.docs[0].id, 0)]);
+        let record = out.record.expect("終わったら履歴に残す");
+        assert_eq!((record.done, record.failed, record.files.len()), (1, 1, 2));
         assert_eq!(w.docs[0].state, DocState::Done);
         assert_eq!(w.docs[0].review_count(80), 1);
         assert_eq!(w.docs[1].state, DocState::Failed);
@@ -504,13 +591,13 @@ pub(crate) mod tests {
     fn later_polls_keep_edits() {
         let mut w = Workspace::default();
         w.add(vec![("a.pdf".into(), vec![1])]);
-        w.mark_submitted(1, &[0]);
+        w.mark_submitted(1, &[0], (0, "e".into()));
         let first = page_of(0, vec![line("コピ一", 0.5, 0)]);
-        w.apply(&job_view(false, vec![done(vec![first.clone()])]));
+        w.apply(&job_view(false, vec![done(vec![first.clone()])]), 1000);
         assert_eq!(w.docs[0].pages[0].lines[0].text, "コピー", "表記の補正を当てる");
         w.edit_line(0, 0, 0, "直した");
-        let out = w.apply(&job_view(true, vec![done(vec![first, page_of(1, vec![line("b", 0.9, 0)])])]));
-        assert_eq!(out.changed, vec![(0, 1)]);
+        let out = w.apply(&job_view(true, vec![done(vec![first, page_of(1, vec![line("b", 0.9, 0)])])]), 1000);
+        assert_eq!(out.changed, vec![(w.docs[0].id, 1)]);
         assert_eq!(w.docs[0].pages[0].lines[0].text, "直した");
     }
 
@@ -555,10 +642,10 @@ pub(crate) mod tests {
         w.docs[0].pages = vec![page(&[0.9]), page_of(1, vec![line("old", 1.0, 0)])];
         assert!(w.mark_reread(5, 0, 1, "画像として読み直しました".into()));
         let fresh = page_of(1, vec![line("new", 0.9, 0)]);
-        let out = w.apply(&job_view(true, vec![done(vec![fresh])]));
+        let out = w.apply(&job_view(true, vec![done(vec![fresh])]), 1000);
         let done = out.reread.unwrap().unwrap();
         assert_eq!((done.label.as_str(), done.previous.lines[0].text.as_str()), ("画像として読み直しました", "old"));
-        assert_eq!(out.changed, vec![(0, 1)]);
+        assert_eq!(out.changed, vec![(w.docs[0].id, 1)]);
         assert_eq!(w.docs[0].pages[1].lines[0].text, "new");
         assert_eq!(w.docs[0].pages.len(), 2);
     }
