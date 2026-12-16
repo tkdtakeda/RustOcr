@@ -15,7 +15,13 @@ where cargo >nul 2>nul
 if errorlevel 1 (
   echo.
   echo [ERROR] cargo was not found. Install Rust from https://rustup.rs and reopen this window.
-  goto :fail
+  goto :no_toolchain
+echo.
+echo [ERROR] Could not find cargo/rustc of Rust 1.100 via "rustup which".
+echo   Run "rustup self update" and run this file again.
+goto :fail
+
+:fail
 )
 
 echo.
@@ -41,7 +47,16 @@ if errorlevel 1 goto :fail
 
 echo.
 echo === [3/3] cargo build --release -p rust-ocr-desktop (first build takes 5-15 minutes) ===
-cargo +1.100 build --release -p rust-ocr-desktop
+rem Use the 1.100 cargo/rustc directly: the "cargo" on PATH may not be the rustup one
+rem (then "cargo +1.100" does not work).
+set "CARGO_EXE="
+set "RUSTC="
+for /f "delims=" %%i in ('rustup which --toolchain 1.100 cargo') do set "CARGO_EXE=%%i"
+for /f "delims=" %%i in ('rustup which --toolchain 1.100 rustc') do set "RUSTC=%%i"
+if not defined CARGO_EXE goto :no_toolchain
+if not defined RUSTC goto :no_toolchain
+echo   cargo: %CARGO_EXE%
+"%CARGO_EXE%" build --release -p rust-ocr-desktop
 if errorlevel 1 (
   echo.
   echo [ERROR] cargo build failed. See the messages above.
