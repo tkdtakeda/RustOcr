@@ -6176,7 +6176,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
+ "jiff 0.2.46",
  "rust-ocr",
+ "serde",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
 ]

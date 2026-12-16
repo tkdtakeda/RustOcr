@@ -13,6 +13,7 @@ impl AppView {
     pub(super) fn render_file_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.model.selected_doc;
         let count = self.model.docs.len();
+        let threshold = self.model.settings.review_threshold;
         v_flex()
             .w(px(260.))
             .h_full()
@@ -39,7 +40,7 @@ impl AppView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .children(self.model.docs.iter().enumerate().map(|(i, doc)| {
-                        file_row(i, doc, selected == Some(i)).on_click(cx.listener(move |this, _, _, cx| {
+                        file_row(i, doc, selected == Some(i), threshold).on_click(cx.listener(move |this, _, _, cx| {
                             this.model.select_doc(i);
                             cx.notify();
                         }))
@@ -69,8 +70,8 @@ impl AppView {
     }
 }
 
-fn file_row(index: usize, doc: &Doc, selected: bool) -> Stateful<Div> {
-    let review = doc.review_count();
+fn file_row(index: usize, doc: &Doc, selected: bool, threshold: u8) -> Stateful<Div> {
+    let review = doc.review_count(threshold);
     let (icon, color, bg) = match doc.state {
         DocState::Done if review > 0 => (Fa::TriangleExclamation, Palette::warn(), Palette::warn_weak()),
         DocState::Done => (Fa::CircleCheck, Palette::ok(), Palette::ok_weak()),

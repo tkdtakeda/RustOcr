@@ -1,4 +1,7 @@
 //! 右下の短い知らせ（入れた・終わった・失敗した を、操作の直後に示す）。数秒で自動で消える。
+//! 取り消せる操作には「元に戻す」などのボタンを添える（確認の画面を挟まずに、間違えても戻せるように）。
+
+use std::rc::Rc;
 
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::*;
@@ -15,10 +18,27 @@ pub enum ToastKind {
     Error,
 }
 
-#[derive(Debug, Clone)]
+/// 知らせのボタンを押したときの処理。
+pub type ToastRun = Rc<dyn Fn(&mut AppView, &mut Context<AppView>)>;
+
+/// 知らせに添えるボタン（例：「元に戻す」）。押すと知らせは消える。
+#[derive(Clone)]
+pub struct ToastAction {
+    pub label: SharedString,
+    pub run: ToastRun,
+}
+
+impl ToastAction {
+    pub fn new(label: impl Into<SharedString>, run: impl Fn(&mut AppView, &mut Context<AppView>) + 'static) -> Self {
+        Self { label: label.into(), run: Rc::new(run) }
+    }
+}
+
+#[derive(Clone)]
 pub struct Toast {
     pub kind: ToastKind,
     pub text: SharedString,
+    pub action: Option<ToastAction>,
     /// 新しい知らせが出たら、古い知らせの自動で消す予定を無効にするための番号。
     pub serial: u64,
 }
@@ -46,6 +66,22 @@ impl AppView {
                     .text_sm()
                     .child(Icon::from(icon).text_color(color))
                     .child(div().flex_1().child(toast.text))
+                    .children(toast.action.map(|action| {
+                        div()
+                            .id("toast-action")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(Palette::primary_soft())
+                            .hover(|s| s.bg(Palette::text_muted()))
+                            .child(action.label.clone())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.dismiss_toast(cx);
+                                (action.run)(this, cx);
+                            }))
+                    }))
                     .child(
                         div()
                             .id("toast-close")

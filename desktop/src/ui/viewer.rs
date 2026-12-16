@@ -10,10 +10,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::app_view::{AppView, OpenFiles};
-use crate::ocr_service::PageView;
+use super::app_view::source_icon;
 use crate::icons::Fa;
-use crate::model::REVIEW_THRESHOLD;
-use crate::ocr_service::LineView;
+use crate::ocr_service::{LineView, PageView, Source};
 use crate::theme::Palette;
 
 /// 画像を枠いっぱいに縦横比を保って置いたときの位置と倍率。
@@ -80,14 +79,46 @@ impl AppView {
                     .text_sm()
                     .child(Icon::from(Fa::Image).text_color(Palette::primary()))
                     .child(div().flex_1().min_w_0().truncate().child(title))
-                    .when_some(page.as_ref(), |row, p| row.children(page_notes(p)))
+                    .when_some(page.as_ref(), |row, p| row.child(self.source_chip(p, cx)).children(page_notes(p)))
                     .when(page_total > 1, |row| row.child(self.page_switcher(page.as_ref().map_or(0, |p| p.index), page_total, cx))),
             )
             .child(div().flex_1().min_h_0().p_4().overflow_hidden().child(body))
     }
 
+    /// 「PDF の文字」「OCR」の別。PDF の文字なら、画像として読み直す手段を添える。
+    fn source_chip(&self, page: &PageView, cx: &mut Context<Self>) -> impl IntoElement {
+        let running = self.model.is_running();
+        h_flex()
+            .gap_1()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .px_2()
+                    .py(px(2.))
+                    .rounded_md()
+                    .bg(Palette::primary_weak())
+                    .text_xs()
+                    .text_color(Palette::primary())
+                    .child(Icon::from(source_icon(page.source)).xsmall())
+                    .child(page.source.label()),
+            )
+            .when(page.source == Source::PdfText, |row| {
+                row.child(
+                    Button::new("reread-image")
+                        .ghost()
+                        .small()
+                        .icon(Icon::from(Fa::ArrowsRotate))
+                        .label("画像として読み直す")
+                        .tooltip("PDF の文字の並びがおかしいときに。元に戻せます")
+                        .disabled(running)
+                        .on_click(cx.listener(|this, _, _, cx| this.reread_as_image(cx))),
+                )
+            })
+    }
+
     /// ページを動かして、画像と一覧を切り替える。
     pub(super) fn step_page(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.commit_edit(cx);
         if self.model.step_page(delta) {
             cx.notify();
         }
@@ -125,6 +156,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = self.model.selected_line;
+        let threshold = self.model.settings.review_threshold;
         let fit_cell: Rc<Cell<Option<Fit>>> = Rc::new(Cell::new(None));
         let lines = page.as_ref().map(|p| p.2.clone()).unwrap_or_default();
         let size = page.as_ref().map(|p| (p.0 as f32, p.1 as f32));
@@ -142,7 +174,7 @@ impl AppView {
                         move |_, fit, window, _| {
                             paint_fit.set(Some(fit));
                             for (i, line) in paint_lines.iter().enumerate() {
-                                let warn = line.score < REVIEW_THRESHOLD;
+                                let warn = line.needs_review(threshold);
                                 let active = selected == Some(i);
                                 let border = if warn { Palette::box_warn() } else { Palette::box_line() };
                                 let fill = if active { Palette::box_active_fill() } else { Palette::box_fill() };

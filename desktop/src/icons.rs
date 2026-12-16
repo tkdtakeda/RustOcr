@@ -54,6 +54,19 @@ fa_icons! {
     ChevronRight => "chevron-right",
     RotateRight => "rotate-right",
     RulerHorizontal => "ruler-horizontal",
+    Sliders => "sliders",
+    Pen => "pen",
+    RotateLeft => "rotate-left",
+    Check => "check",
+    ChevronDown => "chevron-down",
+    FileCsv => "file-csv",
+    FileCode => "file-code",
+    WandMagicSparkles => "wand-magic-sparkles",
+    SpellCheck => "spell-check",
+    FileExport => "file-export",
+    ArrowsRotate => "arrows-rotate",
+    Minus => "minus",
+    Plus => "plus",
 }
 
 #[cfg(test)]

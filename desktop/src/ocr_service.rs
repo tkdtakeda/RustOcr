@@ -17,13 +17,66 @@ pub struct EngineInfo {
     pub reason: Option<String>,
 }
 
-/// 読み取った 1 行（画面で使う分だけ）。
+/// 文字の出どころ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// 画像から OCR で読んだ
+    Ocr,
+    /// PDF に入っていた文字（OCR していない）
+    PdfText,
+}
+
+impl Source {
+    fn parse(s: &str) -> Self {
+        if s == "pdf-text" { Source::PdfText } else { Source::Ocr }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Ocr => "OCR",
+            Source::PdfText => "PDF の文字",
+        }
+    }
+
+    /// 出力（JSON・CSV）での名前。ブラウザ版と同じ。
+    pub fn code(self) -> &'static str {
+        match self {
+            Source::Ocr => "ocr",
+            Source::PdfText => "pdf-text",
+        }
+    }
+}
+
+/// 読み取った 1 行。`text` は画面に出す文字（表記の補正の後、または利用者が直した文字）、`orig` は元の読み取り。
 #[derive(Debug, Clone)]
 pub struct LineView {
     pub text: String,
+    pub orig: String,
     pub score: f32,
     /// 画像（回した後）の上の外接矩形 [左, 上, 右, 下]。
     pub rect: [f32; 4],
+    /// 4 隅（JSON 出力用）。
+    pub quad: [[f32; 2]; 4],
+    pub vertical: bool,
+    pub source: Source,
+    /// 読む順に並べたときの行（段）番号。同じ番号は同じ行。
+    pub row: u32,
+    /// 利用者が直した
+    pub edited: bool,
+    /// 利用者が確かめた（要確認を外した）
+    pub reviewed: bool,
+}
+
+impl LineView {
+    /// 「要確認」か（OCR で、確からしさが基準未満で、まだ直しても確かめてもいない）。
+    pub fn needs_review(&self, threshold_percent: u8) -> bool {
+        self.source == Source::Ocr && !self.edited && !self.reviewed && self.score * 100.0 < f32::from(threshold_percent)
+    }
+
+    /// 確からしさが基準未満か（確かめた後も「確認済み」の札を出すため）。
+    pub fn is_low(&self, threshold_percent: u8) -> bool {
+        self.source == Source::Ocr && self.score * 100.0 < f32::from(threshold_percent)
+    }
 }
 
 /// 読み取った 1 ページ。
@@ -33,11 +86,14 @@ pub struct PageView {
     /// 元の画像（回した後）の大きさ。文字の枠の座標はこの大きさが基準。
     pub width: u32,
     pub height: u32,
+    pub source: Source,
     pub lines: Vec<LineView>,
     /// 確認用の画像（JPEG。長辺 2400 まで縮小）。
     pub preview: Arc<Vec<u8>>,
     pub rotation: u16,
+    pub rotation_origin: &'static str,
     pub skew: Option<f32>,
+    pub deskew_state: &'static str,
 }
 
 /// 1 ファイルの状態。
@@ -90,9 +146,9 @@ impl OcrService {
     }
 
     /// ファイル（名前と中身）をまとめて 1 つのジョブとして受け付ける。
-    pub fn submit(&self, files: Vec<(String, Vec<u8>)>) -> u64 {
+    pub fn submit(&self, files: Vec<(String, Vec<u8>)>, options: JobOptions) -> u64 {
         let files = files.into_iter().map(|(name, bytes)| IncomingFile { name, bytes }).collect();
-        self.jobs.submit(files, JobOptions::default())
+        self.jobs.submit(files, options)
     }
 
     pub fn cancel(&self, id: u64) {
@@ -134,14 +190,28 @@ fn view(job: &Job) -> JobView {
                         index: p.index,
                         width: p.width,
                         height: p.height,
+                        source: Source::parse(p.source),
                         lines: p
                             .lines
                             .iter()
-                            .map(|l| LineView { text: l.text.clone(), score: l.score, rect: bounding_rect(&l.quad) })
+                            .map(|l| LineView {
+                                text: l.text.clone(),
+                                orig: l.text.clone(),
+                                score: l.score,
+                                rect: bounding_rect(&l.quad),
+                                quad: l.quad,
+                                vertical: l.vertical,
+                                source: Source::parse(l.source),
+                                row: l.row,
+                                edited: false,
+                                reviewed: false,
+                            })
                             .collect(),
                         preview: p.preview_jpeg.clone(),
                         rotation: p.rotation,
+                        rotation_origin: p.rotation_origin,
                         skew: p.skew,
+                        deskew_state: p.deskew_state,
                     })
                     .collect(),
             })

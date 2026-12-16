@@ -7,9 +7,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+mod export;
+mod filters;
 mod icons;
 mod model;
 mod ocr_service;
+mod settings;
 mod theme;
 mod ui;
 
