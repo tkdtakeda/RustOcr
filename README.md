@@ -16,6 +16,17 @@
 - 使い方は画面の `?`（または `F1`）の取扱説明書に「3 分で使う」からまとめています。
 - 動作確認用に、画面左下のフラスコ（サンプル）から 11 種類のサンプルを読み込めます。**サンプルだけを消す**ボタンもあります。
 
+### ブラウザなしのデスクトップ版（試作・Rust だけで作成）
+
+画面も Rust（GPUI）で作ったデスクトップ版を作っています（いまは段階 0：試作）。ブラウザ版と同じ読み取りエンジンを使います。
+
+1. **`build-desktop.bat` をダブルクリック**（初回は 5〜15 分。Rust 1.100 が自動で入ります）
+2. 終わると自動で起動します。次からは **`run-desktop.bat`**（ファイルをこの bat にドロップしても追加されます）。
+
+- いまできること：ドロップ／`Ctrl+V`／`Ctrl+O`（選択）で追加、`Ctrl+Enter` で読み取り、`Esc` で中止、画像上の枠と文字一覧の対応（クリックで選択）、要確認の表示、PDF などの頁切替（`PageUp` / `PageDown`）、文字の検索（日本語入力可）、全文コピー。
+- 編集・出力（txt / csv / json / md）・設定・回転の手動指定・サンプル・取扱説明書は、段階 1・2 で順に足します。そろうまではブラウザ版をお使いください。
+- ビルドには Windows SDK（Visual Studio Build Tools の「C++ によるデスクトップ開発」に含まれる）の `fxc.exe` を使います。
+
 ### GPU で速くなるか確かめる（任意）
 
 Intel Iris Xe などの内蔵 GPU でも、DirectML で読み取りを速くできることがあります（効果は PC によって違います）。
@@ -75,7 +86,8 @@ Intel Iris Xe などの内蔵 GPU でも、DirectML で読み取りを速くで�
 ## フォルダ構成
 
 ```
-build.bat / run.bat        Windows 用のビルド・起動
+build.bat / run.bat        Windows 用のビルド・起動（ブラウザ版）
+build-desktop.bat / run-desktop.bat  デスクトップ版（GPUI）のビルド・起動
 run-debug.bat              工程別の所要時間を debug-log.txt に記録して起動
 gpu-check.bat              GPU で速くなるかの確認（画像をドロップ）
 scripts/                   fetch-deps.ps1（モデル・DLL 取得）/ make-dist.ps1（配布フォルダ作成）
@@ -104,6 +116,13 @@ web/                       画面（HTML + CSS + 素の JavaScript、ビルド�
 tests/e2e.js               画面の通し確認（Playwright）
 tools/make_samples.py      サンプル画像・PDF の生成
 docs/                      レイアウト案 5 つと評価、残件
+desktop/                   デスクトップ版（画面も Rust。GPUI / gpui-component）
+  assets/icons/fa/         Font Awesome Free の SVG（実行ファイルに埋め込む）
+  src/main.rs              起動・窓の作成
+  src/ocr_service.rs       読み取りエンジン（src/ の jobs）を画面から使う窓口と、画面用のデータ
+  src/model.rs             画面の状態（ファイル・選択・進み具合）。描画と分けて試験する
+  src/theme.rs / icons.rs  色（ブラウザ版と同じ値）・アイコン
+  src/ui/                  画面の各部品（app_view：全体と操作 / file_list / viewer / text_pane / toast）
 ```
 
 ## 機能を足すとき
@@ -124,7 +143,11 @@ docs/                      レイアウト案 5 つと評価、残件
 ## 開発者向け
 
 ```bash
-cargo test --release
+cargo test --workspace --release
+```
+
+```bash
+cargo run --release -p rust-ocr-desktop -- web/samples/invoice.png
 ```
 
 ```bash

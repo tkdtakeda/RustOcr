@@ -295,6 +295,12 @@ impl JobManager {
         Some(v)
     }
 
+    /// ジョブを読み取り専用で見る（デスクトップ画面用。ロックを持つ間だけ `f` を呼ぶので、`f` は短く）。
+    pub fn inspect<R>(&self, id: u64, f: impl FnOnce(&Job) -> R) -> Option<R> {
+        let s = self.store.lock().unwrap();
+        s.jobs.iter().find(|j| j.id == id).map(f)
+    }
+
     pub fn cancel(&self, id: u64) -> bool {
         let mut s = self.store.lock().unwrap();
         let Some(job) = s.jobs.iter_mut().find(|j| j.id == id) else { return false };
