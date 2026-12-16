@@ -1,7 +1,7 @@
 //! 右：読み取った文字。行ごとに確かめて、その場で直す（全文表示にも切り替えられる）。
 //!
 //! キーボード：↑↓ 行の移動 ／ Enter 直す ／ 直している間の Enter 確定して次の行へ・Shift+Enter 前の行へ
-//!             Esc やめる ／ Space 確認済みにする ／ F8 次の要確認へ（ブラウザ版と同じ）
+//!             Esc やめる ／ Space 確認済みにする ／ F8 次の要確認へ
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;

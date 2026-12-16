@@ -1,4 +1,4 @@
-//! 出力：読み取った文字をまとめて、クリップボード・txt・CSV・JSON・Markdown にする（ブラウザ版の exporters.js と同じ中身）。
+//! 出力：読み取った文字をまとめて、クリップボード・txt・CSV・JSON・Markdown にする。
 //!
 //! ここは文字列を作るだけ（ファイルの保存・クリップボードは画面側）。形式を足すときは `ExportFormat` と `render` に足す。
 
@@ -116,7 +116,7 @@ fn csv(docs: &[&Doc], settings: &Settings) -> String {
     format!("\u{FEFF}{}", rows.join("\r\n"))
 }
 
-/// JSON（位置・確からしさ付き。ブラウザ版と同じ項目）。
+/// JSON（位置・確からしさ付き）。
 fn json(docs: &[&Doc], cx: &Context) -> String {
     use serde_json::json;
     let documents: Vec<_> = docs

@@ -18,7 +18,7 @@ pub struct Sample {
 
 macro_rules! sample {
     ($id:literal, $group:literal, $title:literal, $file:literal, $note:literal) => {
-        Sample { id: $id, group: $group, title: $title, file: $file, note: $note, bytes: include_bytes!(concat!("../../web/samples/", $file)) }
+        Sample { id: $id, group: $group, title: $title, file: $file, note: $note, bytes: include_bytes!(concat!("../../samples/", $file)) }
     };
 }
 

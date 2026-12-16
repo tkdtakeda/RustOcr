@@ -3,11 +3,11 @@ name = "rust-ocr-desktop"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = "RustOcr のデスクトップ画面（GPUI）"
+description = "RustOcr の画面（GPUI）。ブラウザを使わない"
 license = "MIT"
 
 [[bin]]
-name = "rust-ocr-desktop"
+name = "RustOcr"
 path = "src/main.rs"
 
 [dependencies]
@@ -19,3 +19,7 @@ serde_json = "1"
 jiff = "0.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+# gpu-check.bat から呼ばれたとき、起動元のコンソールに結果を出すため
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

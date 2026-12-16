@@ -1,6 +1,6 @@
 //! 読み取りの受け付け（`rust_ocr::jobs::JobManager`）を、画面から使いやすい形で包む。
 //!
-//! ブラウザ版の HTTP を通さず、同じ処理（向き・傾きの補正を含む）を直接呼ぶ。
+//! 読み取りの処理（向き・傾きの補正を含む）を、同じプロセスの中で直接呼ぶ。
 //! 画面は `poll` で状態を写し取り、ロックを長く持たない。
 
 use std::sync::Arc;
@@ -38,7 +38,7 @@ impl Source {
         }
     }
 
-    /// 出力（JSON・CSV）での名前。ブラウザ版と同じ。
+    /// 出力（JSON・CSV）での名前。
     pub fn code(self) -> &'static str {
         match self {
             Source::Ocr => "ocr",

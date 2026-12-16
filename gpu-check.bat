@@ -6,10 +6,10 @@ rem The result (with the text read by each mode) is saved to gpu-check.txt in th
 setlocal
 cd /d "%~dp0"
 set EXE=
-if exist "%~dp0target\release\rust-ocr.exe" set EXE=%~dp0target\release\rust-ocr.exe
-if exist "%~dp0dist\RustOcr\rust-ocr.exe" if not defined EXE set EXE=%~dp0dist\RustOcr\rust-ocr.exe
+if exist "%~dp0target\release\RustOcr.exe" set EXE=%~dp0target\release\RustOcr.exe
+if exist "%~dp0dist\RustOcr\RustOcr.exe" if not defined EXE set EXE=%~dp0dist\RustOcr\RustOcr.exe
 if not defined EXE (
-  echo rust-ocr.exe was not found. Run build.bat first.
+  echo RustOcr.exe was not found. Run build.bat first.
   pause
   goto :eof
 )

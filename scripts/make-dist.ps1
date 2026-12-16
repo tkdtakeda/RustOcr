@@ -7,11 +7,11 @@ $ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $PSScriptRoot
 $Dist = Join-Path (Join-Path $Root 'dist') 'RustOcr'
-$Exe = [IO.Path]::Combine($Root, 'target', 'release', 'rust-ocr.exe')
+$Exe = [IO.Path]::Combine($Root, 'target', 'release', 'RustOcr.exe')
 
 try {
     if (-not (Test-Path -LiteralPath $Exe)) {
-        throw "target\release\rust-ocr.exe が見つかりません。先に cargo build --release を実行してください。"
+        throw "target\release\RustOcr.exe が見つかりません。先に build.bat を実行してください。"
     }
 
     if (Test-Path -LiteralPath $Dist) {
@@ -20,13 +20,13 @@ try {
             Remove-Item -LiteralPath $Dist -Recurse -Force
         }
         catch {
-            throw "dist\RustOcr を上書きできません。RustOcr が起動中なら、画面右上の「終了」で止めてから再実行してください。"
+            throw "dist\RustOcr を上書きできません。RustOcr が起動中なら、窓を閉じてから再実行してください。"
         }
     }
     New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
     Copy-Item -LiteralPath $Exe -Destination $Dist
-    foreach ($dir in @('web', 'models', 'runtime')) {
+    foreach ($dir in @('models', 'runtime', 'samples')) {
         Copy-Item -LiteralPath (Join-Path $Root $dir) -Destination $Dist -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $Root 'README.md') -Destination $Dist
@@ -35,7 +35,7 @@ try {
     $runBat = @(
         '@echo off',
         'cd /d "%~dp0"',
-        'start "" "%~dp0rust-ocr.exe"'
+        'start "" "%~dp0RustOcr.exe" %*'
     ) -join "`r`n"
     [IO.File]::WriteAllText((Join-Path $Dist 'RustOcr.bat'), $runBat + "`r`n", [Text.Encoding]::ASCII)
 

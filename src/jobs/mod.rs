@@ -282,20 +282,7 @@ impl JobManager {
         id
     }
 
-    /// ジョブの状態を JSON にして返す（ロックを短く保つため、ここで直列化する）。
-    pub fn snapshot(&self, id: u64) -> Option<serde_json::Value> {
-        let s = self.store.lock().unwrap();
-        let job = s.jobs.iter().find(|j| j.id == id)?;
-        let mut v = serde_json::to_value(job).ok()?;
-        if let Some(obj) = v.as_object_mut() {
-            let ahead = s.jobs.iter().filter(|j| j.id < id && matches!(j.state, JobState::Queued | JobState::Running)).count();
-            obj.insert("queue_ahead".into(), ahead.into());
-            obj.insert("server_time".into(), now_ms().into());
-        }
-        Some(v)
-    }
-
-    /// ジョブを読み取り専用で見る（デスクトップ画面用。ロックを持つ間だけ `f` を呼ぶので、`f` は短く）。
+    /// ジョブを読み取り専用で見る（画面用。ロックを持つ間だけ `f` を呼ぶので、`f` は短く）。
     pub fn inspect<R>(&self, id: u64, f: impl FnOnce(&Job) -> R) -> Option<R> {
         let s = self.store.lock().unwrap();
         s.jobs.iter().find(|j| j.id == id).map(f)
@@ -310,12 +297,5 @@ impl JobManager {
             job.touch();
         }
         true
-    }
-
-    pub fn preview(&self, id: u64, file: usize, page: usize) -> Option<Arc<Vec<u8>>> {
-        let s = self.store.lock().unwrap();
-        let job = s.jobs.iter().find(|j| j.id == id)?;
-        let p = job.files.get(file)?.pages.iter().find(|p| p.index == page)?;
-        Some(p.preview_jpeg.clone())
     }
 }

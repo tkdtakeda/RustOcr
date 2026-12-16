@@ -1,4 +1,4 @@
-//! 利用者が変えられる設定。ブラウザ版の「読み取り設定」と同じ項目・同じ初期値。
+//! 利用者が変えられる設定（「読み取り設定」のパネル）。
 //!
 //! 設定は JSON で保存し、次に起動したときも使う（Windows：%APPDATA%\RustOcr\desktop-settings.json）。
 
@@ -140,7 +140,7 @@ impl Key {
 }
 
 impl Settings {
-    /// 読み取りに渡す指定（ブラウザ版の optionsFromSettings と同じ）。
+    /// 読み取りに渡す指定。
     pub fn job_options(&self) -> JobOptions {
         JobOptions {
             ocr: OcrOptions {

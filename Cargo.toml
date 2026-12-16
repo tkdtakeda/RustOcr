@@ -6,24 +6,17 @@ resolver = "3"
 name = "rust-ocr"
 version = "0.1.0"
 edition = "2024"
-description = "PaddleOCR (PP-OCR) を使った画像・PDF の文字読み取りツール"
+description = "PaddleOCR (PP-OCR) を使った画像・PDF の文字読み取り（読み取りの本体。画面は desktop/）"
 license = "MIT"
 
-[[bin]]
-name = "rust-ocr"
-path = "src/main.rs"
+[lib]
+path = "src/lib.rs"
 
 [dependencies]
-anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
-axum = { version = "0.8", features = ["multipart"] }
-tower-http = { version = "0.6", features = ["fs", "limit", "set-header"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-webbrowser = "1"
 ndarray = "0.17"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "std", "directml"] }
 libloading = "0.9"

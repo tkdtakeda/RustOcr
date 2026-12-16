@@ -16,13 +16,12 @@ const ORIENTATION_MODEL: &str = "rapid_orientation.onnx";
 /// アプリが使うフォルダ。
 #[derive(Debug, Clone)]
 pub struct AppPaths {
-    pub web: PathBuf,
     pub models: PathBuf,
     pub runtime: PathBuf,
 }
 
 impl AppPaths {
-    /// 実行ファイルの場所から上へたどって `web` フォルダ（ブラウザ版）か `models` フォルダ（デスクトップ版）が
+    /// 実行ファイルの場所から上へたどって `models` フォルダが
     /// ある場所を基準にする（配布フォルダでも、cargo run でも動くように）。
     pub fn discover() -> Self {
         let mut candidates: Vec<PathBuf> = Vec::new();
@@ -34,9 +33,9 @@ impl AppPaths {
         }
         let base = candidates
             .into_iter()
-            .find(|d| d.join("web").join("index.html").exists() || d.join("models").is_dir())
+            .find(|d| d.join("models").is_dir())
             .unwrap_or_else(|| PathBuf::from("."));
-        Self { web: base.join("web"), models: base.join("models"), runtime: base.join("runtime") }
+        Self { models: base.join("models"), runtime: base.join("runtime") }
     }
 }
 

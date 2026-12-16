@@ -75,10 +75,11 @@ impl AppView {
                         }))
                     })),
             )
-            // サンプルはファイルの並びに混ざるので、片付けるボタンも一覧のそばに置く
+            // サンプルはファイルの並びに混ざるので、片付けるボタンも一覧のそばに置く。
+            // 一覧（スクロールする）とは線で区切り、行の続きに見えないようにする
             .when(samples > 0, |list| {
                 list.child(
-                    h_flex().px_3().pt_2().child(
+                    h_flex().px_3().pt_2().border_t_1().border_color(Palette::border()).child(
                         Button::new("files-clear-samples")
                             .xsmall()
                             .ghost()

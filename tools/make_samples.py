@@ -1,4 +1,4 @@
-"""サンプルデータ（web/samples/）を作る。乱数の種を固定しているので、毎回同じものができる。
+"""サンプルデータ（samples/。画面にも内蔵する）を作る。乱数の種を固定しているので、毎回同じものができる。
 
 使い方：
     pip install pillow fpdf2
@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 SEED = 20261215
-OUT = Path(__file__).resolve().parent.parent / "web" / "samples"
+OUT = Path(__file__).resolve().parent.parent / "samples"
 W, H = 1240, 1754  # A4・150 dpi
 
 

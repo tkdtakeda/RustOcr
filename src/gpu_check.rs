@@ -1,6 +1,6 @@
 //! GPU で速くなるかを、利用者の PC で確かめる（gpu-check.bat から呼ぶ）。
 //!
-//! `rust-ocr.exe --gpu-check 保存先 画像…`：画像ごとに（PDF などは 1 ページ目）次の 4 通りで読み、
+//! `RustOcr.exe --gpu-check 保存先 画像…`：画像ごとに（PDF などは 1 ページ目）次の 4 通りで読み、
 //! 所要時間と、標準の CPU との文字の違い（編集距離。空白は除く）を並べ、読み取った文字も保存する。
 //!   1. CPU（標準の部品 = runtime の ONNX Runtime）… 自分を `--bench-cpu` で起動し直して測る
 //!      （ONNX Runtime は 1 プロセスに 1 つしか読み込めないため）
