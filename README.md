@@ -115,6 +115,7 @@ web/                       画面（HTML + CSS + 素の JavaScript、ビルド�
   vendor/fontawesome/      Font Awesome Free 7.3.1（オフラインで使うため同梱）
 tests/e2e.js               画面の通し確認（Playwright）
 tools/make_samples.py      サンプル画像・PDF の生成
+tools/check_bat.py         bat が cmd.exe で読める書き方か確認（括弧の中のラベル・飛び先・改行など）
 docs/                      レイアウト案 5 つと評価、残件
 desktop/                   デスクトップ版（画面も Rust。GPUI / gpui-component）
   assets/icons/fa/         Font Awesome Free の SVG（実行ファイルに埋め込む）
@@ -152,6 +153,10 @@ cargo run --release -p rust-ocr-desktop -- web/samples/invoice.png
 
 ```bash
 RUST_OCR_NO_BROWSER=1 RUST_OCR_PORT=8799 cargo run --release
+```
+
+```bash
+python3 tools/check_bat.py
 ```
 
 ```bash
