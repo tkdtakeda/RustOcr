@@ -1,7 +1,8 @@
 @echo off
 rem Check whether the GPU (DirectML, e.g. Intel Iris Xe) makes OCR faster on this PC.
-rem Usage: drag and drop an image (png/jpg/pdf/tif) onto this file, or run it and type the path.
-rem The result is shown here and saved to gpu-check.txt in this folder.
+rem Usage: drag and drop one or more images (png/jpg/pdf/tif) onto this file,
+rem        or run it and type the path.
+rem The result (with the text read by each mode) is saved to gpu-check.txt in this folder.
 setlocal
 cd /d "%~dp0"
 set EXE=
@@ -12,11 +13,16 @@ if not defined EXE (
   pause
   goto :eof
 )
-set IMG=%~1
-if "%IMG%"=="" set /p IMG=Image file path (you can drag the file into this window): 
+if not "%~1"=="" goto :run
+set /p IMG=Image file path (you can drag the file into this window): 
 set IMG=%IMG:"=%
 if "%IMG%"=="" goto :eof
-echo Checking. This takes about 1 minute...
-"%EXE%" --gpu-check "%IMG%" "%~dp0gpu-check.txt"
+echo Checking. This takes 1-3 minutes per image...
+"%EXE%" --gpu-check "%~dp0gpu-check.txt" "%IMG%"
+goto :done
+:run
+echo Checking. This takes 1-3 minutes per image...
+"%EXE%" --gpu-check "%~dp0gpu-check.txt" %*
+:done
 echo.
 pause

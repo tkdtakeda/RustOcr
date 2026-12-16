@@ -9,3 +9,4 @@ pub mod http;
 pub mod input;
 pub mod jobs;
 pub mod ocr;
+pub mod power;

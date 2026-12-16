@@ -16,12 +16,18 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    tracing::debug!("logical_cpus={}", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0));
+    let full_speed = rust_ocr::power::keep_full_speed();
+    tracing::debug!(
+        "logical_cpus={} full_speed={full_speed}",
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0)
+    );
 
-    // GPU の確認：rust-ocr.exe --gpu-check 画像 [保存先]
+    // GPU の確認：rust-ocr.exe --gpu-check 保存先 画像…（gpu-check.bat から）
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--gpu-check") {
-        return gpu_check(&args[2..]);
+    match args.get(1).map(String::as_str) {
+        Some("--gpu-check") => return gpu_check(&args[2..]),
+        Some("--bench-cpu") => return bench_cpu(&args[2..]),
+        _ => {}
     }
 
     let port: u16 = std::env::var("RUST_OCR_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
@@ -78,20 +84,35 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn gpu_check(args: &[String]) -> anyhow::Result<()> {
-    let Some(image) = args.first() else {
-        println!("使い方：rust-ocr.exe --gpu-check 画像ファイル [結果の保存先]");
+    let (Some(out), images) = (args.first(), &args[1.min(args.len())..]) else {
+        println!("使い方：rust-ocr.exe --gpu-check 結果の保存先 画像ファイル…");
         return Ok(());
     };
+    if images.is_empty() {
+        println!("使い方：rust-ocr.exe --gpu-check 結果の保存先 画像ファイル…");
+        return Ok(());
+    }
     let paths = AppPaths::discover();
-    match rust_ocr::gpu_check::run(&paths, std::path::Path::new(image)) {
+    let images: Vec<&std::path::Path> = images.iter().map(std::path::Path::new).collect();
+    match rust_ocr::gpu_check::run(&paths, &images) {
         Ok(text) => {
-            println!("\n{text}");
-            if let Some(out) = args.get(1) {
-                std::fs::write(out, &text)?;
-                println!("結果を保存しました：{out}");
-            }
+            let summary = text.split("――― 以下").next().unwrap_or(&text);
+            println!("\n{summary}");
+            std::fs::write(out, &text)?;
+            println!("結果（読み取った文字を含む）を保存しました：{out}");
         }
         Err(e) => println!("確認できませんでした：{e}"),
+    }
+    Ok(())
+}
+
+/// gpu-check の子プロセス：標準の部品の CPU で読み、結果を JSON 1 行で出す。
+fn bench_cpu(args: &[String]) -> anyhow::Result<()> {
+    let Some(image) = args.first() else { anyhow::bail!("画像を指定してください") };
+    let paths = AppPaths::discover();
+    match rust_ocr::gpu_check::bench_cpu(&paths, std::path::Path::new(image)) {
+        Ok(json) => println!("{json}"),
+        Err(e) => anyhow::bail!(e),
     }
     Ok(())
 }

@@ -20,8 +20,8 @@
 
 Intel Iris Xe などの内蔵 GPU でも、DirectML で読み取りを速くできることがあります（効果は PC によって違います）。
 
-1. **調べたい画像を `gpu-check.bat` にドラッグ＆ドロップ**（約 1 分。結果は `gpu-check.txt` にも保存）
-2. 「CPU」「GPU（検出だけ）」「GPU（すべて）」の所要時間と、読み取った文字が CPU と同じかが表示されます。
+1. **調べたい画像を `gpu-check.bat` にドラッグ＆ドロップ**（複数可。1 枚 1〜3 分。結果は `gpu-check.txt` に保存）
+2. 「CPU（標準の部品）」「CPU（GPU 版の部品）」「GPU（検出だけ）」「GPU（すべて）」の所要時間と、標準の CPU との文字の違い（文字数・割合）が表示されます。`gpu-check.txt` には方式ごとに読み取った文字も入ります。
 3. 速い方式で使うには、起動前に環境変数 `RUST_OCR_DEVICE` を `gpu-det` か `gpu` にします（既定は CPU）。
    GPU を使えない PC では、自動で CPU に戻ります。
 
@@ -69,6 +69,7 @@ Intel Iris Xe などの内蔵 GPU でも、DirectML で読み取りを速くで�
 | `RUST_OCR_PORT` | 8765 | 使うポート（使用中なら次の番号を順に試します）。`127.0.0.1` にだけ公開します |
 | `RUST_OCR_NO_BROWSER` | なし | `1` でブラウザを自動で開かない |
 | `RUST_OCR_DEVICE` | `cpu` | `gpu-det`：文字の場所を探す処理だけ GPU、`gpu`：すべて GPU（DirectML）。使えなければ CPU |
+| `RUST_OCR_ALLOW_THROTTLE` | なし | `1` で Windows の省電力制御（裏で動くアプリを遅くする）の解除をしない（比較用） |
 | `RUST_LOG` | なし | `rust_ocr=debug` で、ページごとの工程別の所要時間（検出・傾き・向き・認識など）を表示。`run-debug.bat` で起動すると、これを `debug-log.txt` に書き出します |
 
 ## フォルダ構成
@@ -82,6 +83,7 @@ src/                       Rust（バックエンド）
   main.rs                  起動・二重起動の検出・終了
   app.rs                   フォルダの探索、ONNX Runtime（CPU / GPU 版）の選択、エンジンと読み込み器の組み立て
   gpu_check.rs             CPU / GPU の速さと結果の比較（--gpu-check）
+  power.rs                 Windows の省電力制御で遅くならないようにする
   http/                    API（/api/status, /api/jobs …）と画面ファイルの配信
   jobs/                    読み取りの受付・進み具合・取り消し（1 本の作業スレッド）
   input/                   形式ごとの読み込み器（raster / tiff / pdf / 未対応形式）
