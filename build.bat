@@ -3,7 +3,7 @@ rem ============================================================
 rem  RustOcr (pure Rust / GPUI, no browser) - build and start
 rem   1. Prepare Rust 1.100 with rustup (your default Rust is not changed)
 rem   2. Download models / onnxruntime.dll / pdfium.dll (first time only)
-rem   3. Build with the 1.100 cargo
+rem   3. Build with the 1.100 cargo (your global Cargo settings are not used)
 rem   4. Assemble dist\RustOcr (copy that folder to run on other PCs), then start
 rem  This file is kept ASCII-only so that cmd.exe reads it correctly.
 rem  Note: never put a :label inside an "if (...)" block (cmd cannot parse it).
@@ -35,8 +35,22 @@ if errorlevel 1 goto :fail
 
 echo.
 echo === [3/4] Building RustOcr (first build takes 5-15 minutes) ===
-"%CARGO_EXE%" build --release -p rust-ocr-desktop
-if errorlevel 1 goto :build_failed
+rem Build with a Cargo home of its own, from a folder outside your user folder,
+rem so that Cargo settings made for other projects or tools (for example a
+rem "replace crates-io with a local vendor folder" or "offline" setting in
+rem %USERPROFILE%\.cargo\config.toml) do not apply. Those settings are not changed.
+rem The first build downloads the crates into this Cargo home once.
+set "CARGO_HOME=%LOCALAPPDATA%\RustOcr\cargo-home"
+set "CARGO_TARGET_DIR=%~dp0target"
+set "CARGO_NET_OFFLINE=false"
+set "CARGO_BUILD_TARGET="
+if not exist "%CARGO_HOME%" mkdir "%CARGO_HOME%"
+echo   Cargo home for RustOcr: %CARGO_HOME%
+pushd "%SystemDrive%\"
+"%CARGO_EXE%" build --release -p rust-ocr-desktop --manifest-path "%~dp0Cargo.toml"
+set "BUILD_RESULT=%ERRORLEVEL%"
+popd
+if not "%BUILD_RESULT%"=="0" goto :build_failed
 
 echo.
 echo === [4/4] Assembling dist\RustOcr ===
@@ -72,6 +86,8 @@ goto :fail
 :build_failed
 echo.
 echo [ERROR] cargo build failed. See the messages above.
+echo   If it says crates could not be downloaded, check the network or proxy
+echo   (crates.io and static.crates.io must be reachable), then run this file again.
 echo   If the message mentions fxc.exe or "Windows SDK", install the Windows SDK
 echo   from Visual Studio Installer - "Desktop development with C++" includes it.
 goto :fail

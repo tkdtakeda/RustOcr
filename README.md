@@ -45,6 +45,10 @@ Intel Iris Xe などの内蔵 GPU でも、DirectML で読み取りを速くで�
 | 実行 | Windows 10/11（64bit） |
 | 別の PC で実行 | `dist\RustOcr` フォルダをそのままコピー。起動できない場合は「Visual C++ 再頒布可能パッケージ（2015-2022, x64）」を入れてください（ONNX Runtime が使います。ビルドした PC には入っています） |
 
+### ほかの Rust の設定の影響を受けないビルド
+
+`build.bat` は RustOcr 専用の Cargo の置き場（`%LOCALAPPDATA%\RustOcr\cargo-home`）を使い、利用者全体の Cargo の設定（`%USERPROFILE%\.cargo\config.toml` など）を読まずにビルドします。ほかの道具が入れた「crates.io の代わりに手元の置き場を使う」「オフライン」などの設定があっても止まらず、その設定も変えません。初回だけ部品（クレート）をこの置き場に取得します（crates.io への接続が必要）。
+
 ### 手動でそろえる（社内プロキシ等で `build.bat` の取得に失敗する場合）
 
 `scripts\fetch-deps.ps1` が行うことは次のとおりです。同じファイルを置けば `cargo +1.100 build --release -p rust-ocr-desktop` だけで動きます。
